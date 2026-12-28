@@ -1,0 +1,2781 @@
+-- Services
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
+local CollectionService = game:GetService("CollectionService")
+local Camera = Workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Remotes Check
+local Events = ReplicatedStorage:WaitForChild("Events", 5)
+local RevolverRemote = Events and Events:FindFirstChild("Revolver")
+local GameEvent = Events and Events:FindFirstChild("Game")
+local KnifeEvent = Events and Events:FindFirstChild("Knife")
+local SetCameraEvent = Events and Events:FindFirstChild("SetCamera")
+local VotingBegunEvent = Events and Events:FindFirstChild("VotingBegun")
+local VotedEvent = Events and Events:FindFirstChild("Voted")
+local VoteEvent = Events and (Events:FindFirstChild("Vote") or Events:FindFirstChild("CastVote"))
+
+--------------------------------------------------------------------------------
+-- Raw Map Path Scanner (HouseMap, etc.)
+--------------------------------------------------------------------------------
+local RAW_PATH_CONFIG = {
+	BaseUrl = "https://raw.githubusercontent.com/jakethomas339w-cyber/Main/refs/heads/main/",
+	Candidates = { "HouseMapPath", "HouseMap", "MapPath" },
+	CacheTTL = 300,
+}
+
+local loadedMapPaths = {}
+local activeMapName = nil
+local activeMapPath = {}
+local mapPathIndex = 1
+local lastMapScanAt = 0
+
+local function parseRawCFrameTable(raw)
+	if type(raw) ~= "string" or raw == "" then return nil end
+	local fn = loadstring(raw)
+	if type(fn) ~= "function" then return nil end
+
+	local env = {
+		CFrame = CFrame,
+		Vector3 = Vector3,
+		math = math,
+		tonumber = tonumber,
+		tostring = tostring,
+		ipairs = ipairs,
+		pairs = pairs,
+		next = next,
+		table = table,
+	}
+	pcall(setfenv, fn, env)
+
+	local ok, result = pcall(fn)
+	if not ok or type(result) ~= "table" then return nil end
+
+	local list = {}
+	for _, entry in ipairs(result) do
+		if typeof(entry) == "CFrame" then
+			table.insert(list, entry)
+		elseif typeof(entry) == "Vector3" then
+			table.insert(list, CFrame.new(entry))
+		elseif type(entry) == "table" and type(entry.x) == "number" and type(entry.y) == "number" and type(entry.z) == "number" then
+			table.insert(list, CFrame.new(entry.x, entry.y, entry.z))
+		end
+	end
+	return #list > 0 and list or nil
+end
+
+local function fetchRawMapPath(name)
+	local base = RAW_PATH_CONFIG.BaseUrl
+	if base:sub(-1) ~= "/" then base ..= "/" end
+	local url = base .. name
+
+	local ok, raw = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if not ok or type(raw) ~= "string" or raw == "" then
+		return nil
+	end
+	return parseRawCFrameTable(raw)
+end
+
+local function scanForRawMapPath(preferredName, force)
+	local now = os.clock()
+	if not force and (now - lastMapScanAt) < RAW_PATH_CONFIG.CacheTTL and #activeMapPath > 0 then
+		return activeMapPath, activeMapName
+	end
+	lastMapScanAt = now
+
+	local names = {}
+	local seen = {}
+	local function addName(n)
+		if type(n) == "string" and n ~= "" and not seen[n] then
+			seen[n] = true
+			table.insert(names, n)
+		end
+	end
+
+	if preferredName and preferredName ~= "" then
+		addName(preferredName)
+		addName(preferredName .. "Path")
+		local stripped = preferredName:gsub("[%s_%-]", "")
+		addName(stripped)
+		addName(stripped .. "Path")
+	end
+	for _, c in ipairs(RAW_PATH_CONFIG.Candidates) do
+		addName(c)
+	end
+
+	for _, name in ipairs(names) do
+		local cached = loadedMapPaths[name]
+		if cached and #cached > 0 then
+			activeMapName = name
+			activeMapPath = cached
+			return activeMapPath, activeMapName
+		end
+
+		local parsed = fetchRawMapPath(name)
+		if parsed and #parsed > 0 then
+			loadedMapPaths[name] = parsed
+			activeMapName = name
+			activeMapPath = parsed
+			mapPathIndex = 1
+			return activeMapPath, activeMapName
+		end
+	end
+
+	return activeMapPath, activeMapName
+end
+
+local function detectMapCandidateName()
+	for _, folderName in ipairs({ "Map", "Maps", "GameMap", "CurrentMap" }) do
+		local container = Workspace:FindFirstChild(folderName)
+		if container then
+			local attrMap = container:GetAttribute("MapName") or container:GetAttribute("CurrentMap")
+			if type(attrMap) == "string" and attrMap ~= "" then
+				return attrMap
+			end
+			for _, child in ipairs(container:GetChildren()) do
+				if child:IsA("Model") or child:IsA("Folder") then
+					local n = child.Name:lower()
+					if not n:find("spawn") then
+						return child.Name
+					end
+				end
+			end
+		end
+	end
+	return "HouseMap"
+end
+
+task.spawn(function()
+	scanForRawMapPath("HouseMap", true)
+end)
+
+--------------------------------------------------------------------------------
+-- 0. Auto WalkSpeed (16.4) & Infinite Jump (Persists Across Resets)
+--------------------------------------------------------------------------------
+local TARGET_WALKSPEED = 16.4
+
+local function applyPlayerMods(char)
+	local hum = char:WaitForChild("Humanoid", 5)
+	if hum then
+		hum.WalkSpeed = TARGET_WALKSPEED
+		hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+			if math.abs(hum.WalkSpeed - TARGET_WALKSPEED) > 0.01 then
+				hum.WalkSpeed = TARGET_WALKSPEED
+			end
+		end)
+	end
+end
+
+if LocalPlayer.Character then
+	applyPlayerMods(LocalPlayer.Character)
+end
+LocalPlayer.CharacterAdded:Connect(applyPlayerMods)
+
+UserInputService.JumpRequest:Connect(function()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 1. Remove / Silence All Background Music and Sound Effects
+--------------------------------------------------------------------------------
+local function silenceSound(sound)
+	if sound:IsA("Sound") then
+		sound.Volume = 0
+		sound.SoundId = ""
+		pcall(function() sound:Stop() end)
+	end
+end
+
+for _, obj in ipairs(Workspace:GetDescendants()) do silenceSound(obj) end
+for _, obj in ipairs(SoundService:GetDescendants()) do silenceSound(obj) end
+
+Workspace.DescendantAdded:Connect(silenceSound)
+SoundService.DescendantAdded:Connect(silenceSound)
+
+--------------------------------------------------------------------------------
+-- 2. Charcoal Sleek UI ("AlaVuela Again")
+--------------------------------------------------------------------------------
+local THEME = {
+	Bg = Color3.fromRGB(14, 15, 18),
+	Surface = Color3.fromRGB(22, 24, 28),
+	SurfaceAlt = Color3.fromRGB(30, 33, 39),
+	Border = Color3.fromRGB(72, 78, 90),
+	BorderActive = Color3.fromRGB(226, 232, 242),
+	Text = Color3.fromRGB(252, 253, 255),
+	SubText = Color3.fromRGB(186, 193, 206),
+	Accent = Color3.fromRGB(66, 72, 84),
+	AccentActive = Color3.fromRGB(232, 236, 244),
+	Danger = Color3.fromRGB(236, 78, 78),
+	Sheriff = Color3.fromRGB(82, 176, 255),
+	Innocent = Color3.fromRGB(210, 218, 232),
+	Amber = Color3.fromRGB(242, 186, 74),
+	Freezer = Color3.fromRGB(112, 216, 255),
+}
+
+local function resolveFont(primary, fallback)
+	local ok, val = pcall(function() return primary end)
+	return ok and val or fallback
+end
+
+local FONT_BOLD = resolveFont(Enum.Font.BuilderSansBold, Enum.Font.GothamBold)
+
+local function tween(obj, info, props)
+	local t = TweenService:Create(obj, info, props)
+	t:Play()
+	return t
+end
+
+local TWEEN_FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local TWEEN_UI = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local TWEEN_POP = TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local TWEEN_FADE = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+
+local function addStroke(parent, color, transparency, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or THEME.Border
+	s.Transparency = transparency or 0.15
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AlaVuelaAgainGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = (pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui")) or LocalPlayer:WaitForChild("PlayerGui")
+
+local NotifLabel = Instance.new("TextLabel")
+NotifLabel.Size = UDim2.new(0, 340, 0, 36)
+NotifLabel.Position = UDim2.new(0.5, -170, 0.06, 0)
+NotifLabel.BackgroundColor3 = THEME.Bg
+NotifLabel.BackgroundTransparency = 1
+NotifLabel.TextColor3 = THEME.Text
+NotifLabel.TextSize = 12
+NotifLabel.Font = FONT_BOLD
+NotifLabel.Text = ""
+NotifLabel.Visible = false
+NotifLabel.Parent = ScreenGui
+Instance.new("UICorner", NotifLabel).CornerRadius = UDim.new(0, 8)
+local notifStroke = addStroke(NotifLabel, THEME.Sheriff, 1, 1.35)
+
+local notifToken = 0
+local function showNotification(text, accentColor)
+	notifToken += 1
+	local myToken = notifToken
+	local strokeColor = accentColor or THEME.BorderActive
+
+	NotifLabel.Text = text
+	NotifLabel.Visible = true
+	NotifLabel.BackgroundTransparency = 1
+	NotifLabel.TextTransparency = 1
+	notifStroke.Color = strokeColor
+	notifStroke.Transparency = 1
+	NotifLabel.Position = UDim2.new(0.5, -170, 0.055, 0)
+
+	tween(NotifLabel, TWEEN_FADE, {
+		Position = UDim2.new(0.5, -170, 0.075, 0),
+		BackgroundTransparency = 0.06,
+		TextTransparency = 0,
+	})
+	tween(notifStroke, TWEEN_FADE, { Transparency = 0.15 })
+
+	task.delay(3.4, function()
+		if notifToken ~= myToken then return end
+		local outTween = tween(NotifLabel, TWEEN_FADE, {
+			Position = UDim2.new(0.5, -170, 0.055, 0),
+			BackgroundTransparency = 1,
+			TextTransparency = 1,
+		})
+		tween(notifStroke, TWEEN_FADE, { Transparency = 1 })
+		outTween.Completed:Wait()
+		if notifToken == myToken then
+			NotifLabel.Visible = false
+		end
+	end)
+end
+
+local function copyToClipboard(text)
+	local fn = (type(setclipboard) == "function" and setclipboard)
+		or (type(toclipboard) == "function" and toclipboard)
+		or (pcall(function() return setclipboard end) and setclipboard)
+	if fn then
+		local ok = pcall(fn, text)
+		return ok
+	end
+	return false
+end
+
+local function showOverheadRole(headPart, playerName, role)
+	if not headPart then return end
+	local existing = headPart:FindFirstChild("RoleOverhead")
+	if existing then existing:Destroy() end
+
+	local bg = Instance.new("BillboardGui")
+	bg.Name = "RoleOverhead"
+	bg.Size = UDim2.new(0, 120, 0, 36)
+	bg.StudsOffset = Vector3.new(0, 2.5, 0)
+	bg.Adornee = headPart
+	bg.AlwaysOnTop = true
+	bg.Parent = headPart
+
+	local roleUpper = tostring(role or ""):upper()
+	local isFreezerRole = roleUpper:find("FREEZ")
+	local isDangerRole = roleUpper:find("KILL") or roleUpper:find("MURDER") or roleUpper:find("ZOMB") or roleUpper:find("INFECT")
+	local isSheriffRole = roleUpper:find("INVEST") or roleUpper:find("SHERIFF") or roleUpper:find("RUNN")
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.TextColor3 = isFreezerRole and THEME.Freezer or (isDangerRole and THEME.Danger or (isSheriffRole and THEME.Sheriff or THEME.Innocent))
+	label.TextStrokeTransparency = 0.45
+	label.TextSize = 11
+	label.Font = FONT_BOLD
+	label.Text = playerName:gsub(" %*me%*", "") .. ": " .. roleUpper
+	label.Parent = bg
+
+	task.spawn(function()
+		task.wait(15)
+		for i = 0, 1, 0.1 do
+			if not label.Parent then break end
+			label.TextTransparency = i
+			label.TextStrokeTransparency = 0.45 + (i * 0.55)
+			task.wait(0.05)
+		end
+		if bg and bg.Parent then bg:Destroy() end
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- Match State + Pace Tracking + Survival Mode Trigger
+--------------------------------------------------------------------------------
+local ROUND_DURATION_SECONDS = 120
+local inRound = false
+local roundCounter = 0
+local roundStartedAt = 0
+local roundInitialAliveCount = 0
+local survivalModeForced = false
+local currentMode = nil
+local moreRolesSnapshot = {}
+local lastAnnouncedRound = 0
+local lastAnnouncedRole = nil
+local roleDebounceToken = 0
+
+local killAllActive = false
+local killAllPromptOpen = false
+local killAllPromptedRound = 0
+local savedHitboxStates = {}
+
+local localWasSheriff = false
+local autoPlayEnabled = false
+local ignoreModelEnabled = false
+local lastWinAnnounced = false
+local announcedKnifePlayers = {}
+local announcedSheriffGunPlayers = {}
+local announcedWinnerKey = ""
+
+-- Ignored Models State
+local ignoredModels = {}          -- [Model] = true
+local ignoredModelHighlights = {} -- [Model] = Highlight
+local ignoredModelStack = {}      -- ordered history for Undo
+local lastPickedModelInfo = nil   -- { model = Model, name = string, parentName = string, formatted = string }
+
+local function isZombieMode()
+	local m = tostring(currentMode or ""):lower()
+	return m:find("infect") or m:find("zomb")
+end
+
+local function getRegisteredWeaponNames()
+	local knifeNames, revolverNames = {}, {}
+	pcall(function()
+		local weaponsFolder = ReplicatedStorage:FindFirstChild("Weapons")
+		if weaponsFolder then
+			local knifesFolder = weaponsFolder:FindFirstChild("Knifes") or weaponsFolder:FindFirstChild("Knives")
+			if knifesFolder then
+				for _, item in ipairs(knifesFolder:GetChildren()) do knifeNames[item.Name:lower()] = true end
+			end
+			local revolversFolder = weaponsFolder:FindFirstChild("Revolvers") or weaponsFolder:FindFirstChild("Guns")
+			if revolversFolder then
+				for _, item in ipairs(revolversFolder:GetChildren()) do revolverNames[item.Name:lower()] = true end
+			end
+		end
+	end)
+	return knifeNames, revolverNames
+end
+
+local registeredKnifes, registeredRevolvers = getRegisteredWeaponNames()
+
+function checkInventoryForRole(player, character)
+	local hasRed, hasBlue = false, false
+	for _, container in ipairs({character, player and player:FindFirstChild("Backpack")}) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") then
+					local nameLower = item.Name:lower()
+					if registeredKnifes[nameLower] or nameLower:find("knife") or nameLower:find("killer") or nameLower:find("blade") or nameLower:find("dagger") or nameLower:find("murder") then
+						hasRed = true
+					elseif registeredRevolvers[nameLower] or nameLower:find("gun") or nameLower:find("revolver") or nameLower:find("sheriff") or nameLower:find("investigator") or nameLower:find("pistol") then
+						hasBlue = true
+					end
+				end
+			end
+		end
+	end
+	return hasRed, hasBlue
+end
+
+-- Kill All Confirmation Banner (Yes / No)
+local KillAllPrompt = Instance.new("Frame")
+KillAllPrompt.Name = "KillAllPrompt"
+KillAllPrompt.Size = UDim2.new(0, 320, 0, 74)
+KillAllPrompt.Position = UDim2.new(0.5, -160, 0.24, 0)
+KillAllPrompt.BackgroundColor3 = THEME.Bg
+KillAllPrompt.BackgroundTransparency = 1
+KillAllPrompt.Visible = false
+KillAllPrompt.ZIndex = 20
+KillAllPrompt.Parent = ScreenGui
+Instance.new("UICorner", KillAllPrompt).CornerRadius = UDim.new(0, 9)
+local killAllStroke = addStroke(KillAllPrompt, THEME.Danger, 1, 1.35)
+
+local KillAllLabel = Instance.new("TextLabel")
+KillAllLabel.Size = UDim2.new(1, -16, 0, 30)
+KillAllLabel.Position = UDim2.new(0, 8, 0, 6)
+KillAllLabel.BackgroundTransparency = 1
+KillAllLabel.TextColor3 = THEME.Text
+KillAllLabel.TextTransparency = 1
+KillAllLabel.TextSize = 11
+KillAllLabel.Font = FONT_BOLD
+KillAllLabel.Text = "Do you want to proceed Kill All?"
+KillAllLabel.ZIndex = 21
+KillAllLabel.Parent = KillAllPrompt
+
+local KillAllYesBtn = Instance.new("TextButton")
+KillAllYesBtn.Size = UDim2.new(0.5, -12, 0, 26)
+KillAllYesBtn.Position = UDim2.new(0, 8, 0, 40)
+KillAllYesBtn.BackgroundColor3 = THEME.Accent
+KillAllYesBtn.BackgroundTransparency = 1
+KillAllYesBtn.TextColor3 = THEME.Danger
+KillAllYesBtn.TextTransparency = 1
+KillAllYesBtn.TextSize = 11
+KillAllYesBtn.Font = FONT_BOLD
+KillAllYesBtn.Text = "YES"
+KillAllYesBtn.ZIndex = 21
+KillAllYesBtn.Parent = KillAllPrompt
+Instance.new("UICorner", KillAllYesBtn).CornerRadius = UDim.new(0, 6)
+local yesStroke = addStroke(KillAllYesBtn, THEME.Danger, 1, 1)
+
+local KillAllNoBtn = Instance.new("TextButton")
+KillAllNoBtn.Size = UDim2.new(0.5, -12, 0, 26)
+KillAllNoBtn.Position = UDim2.new(0.5, 4, 0, 40)
+KillAllNoBtn.BackgroundColor3 = THEME.Surface
+KillAllNoBtn.BackgroundTransparency = 1
+KillAllNoBtn.TextColor3 = THEME.Text
+KillAllNoBtn.TextTransparency = 1
+KillAllNoBtn.TextSize = 11
+KillAllNoBtn.Font = FONT_BOLD
+KillAllNoBtn.Text = "NO"
+KillAllNoBtn.ZIndex = 21
+KillAllNoBtn.Parent = KillAllPrompt
+Instance.new("UICorner", KillAllNoBtn).CornerRadius = UDim.new(0, 6)
+local noStroke = addStroke(KillAllNoBtn, THEME.Border, 1, 1)
+
+local function hideKillAllPrompt()
+	killAllPromptOpen = false
+	local outTween = tween(KillAllPrompt, TWEEN_FAST, { BackgroundTransparency = 1 })
+	tween(killAllStroke, TWEEN_FAST, { Transparency = 1 })
+	tween(KillAllLabel, TWEEN_FAST, { TextTransparency = 1 })
+	tween(KillAllYesBtn, TWEEN_FAST, { BackgroundTransparency = 1, TextTransparency = 1 })
+	tween(yesStroke, TWEEN_FAST, { Transparency = 1 })
+	tween(KillAllNoBtn, TWEEN_FAST, { BackgroundTransparency = 1, TextTransparency = 1 })
+	tween(noStroke, TWEEN_FAST, { Transparency = 1 })
+	outTween.Completed:Connect(function()
+		if not killAllPromptOpen then
+			KillAllPrompt.Visible = false
+		end
+	end)
+end
+
+local function restorePartState(part, state)
+	if part and part.Parent and state then
+		pcall(function()
+			part.Size = state.Size
+			part.Transparency = state.Transparency
+			part.CanCollide = state.CanCollide
+			part.Massless = state.Massless
+		end)
+	end
+end
+
+local function restoreClusteredHitboxes()
+	for part, state in pairs(savedHitboxStates) do
+		restorePartState(part, state)
+	end
+	table.clear(savedHitboxStates)
+end
+
+local function setKillAllState(enabled)
+	killAllActive = enabled
+	if not enabled then
+		restoreClusteredHitboxes()
+	end
+end
+
+KillAllYesBtn.MouseButton1Click:Connect(function()
+	hideKillAllPrompt()
+	setKillAllState(true)
+	showNotification("KILL ALL ENABLED — Hitboxes clustered", THEME.Danger)
+end)
+
+KillAllNoBtn.MouseButton1Click:Connect(function()
+	hideKillAllPrompt()
+	setKillAllState(false)
+end)
+
+local function promptKillAllIfKiller()
+	if killAllActive or killAllPromptOpen then return end
+	if killAllPromptedRound == roundCounter then return end
+	killAllPromptedRound = roundCounter
+	killAllPromptOpen = true
+
+	KillAllPrompt.Visible = true
+	tween(KillAllPrompt, TWEEN_FADE, { BackgroundTransparency = 0.05 })
+	tween(killAllStroke, TWEEN_FADE, { Transparency = 0.15 })
+	tween(KillAllLabel, TWEEN_FADE, { TextTransparency = 0 })
+	tween(KillAllYesBtn, TWEEN_FADE, { BackgroundTransparency = 0.1, TextTransparency = 0 })
+	tween(yesStroke, TWEEN_FADE, { Transparency = 0.2 })
+	tween(KillAllNoBtn, TWEEN_FADE, { BackgroundTransparency = 0.1, TextTransparency = 0 })
+	tween(noStroke, TWEEN_FADE, { Transparency = 0.2 })
+end
+
+local function normalizeAlertRole(rawRole)
+	local s = tostring(rawRole or ""):lower()
+	if s:find("zomb") or s:find("infect") then
+		return "Zombie", THEME.Danger, false
+	elseif s:find("killer") or s:find("murder") then
+		return "Killer", THEME.Danger, true
+	elseif s:find("freezer") then
+		return "Freezer", THEME.Freezer, true
+	elseif s:find("runner") then
+		return "Runner", THEME.Sheriff, false
+	elseif s:find("investigator") or s:find("sheriff") then
+		return "Investigator", THEME.Sheriff, false
+	end
+	return nil, nil, false
+end
+
+local function queueRoleAnnouncement(rawRole)
+	local role, color, shouldPromptKillAll = normalizeAlertRole(rawRole)
+	if not role then return end
+
+	if role == "Investigator" then
+		localWasSheriff = true
+	end
+
+	roleDebounceToken += 1
+	local token = roleDebounceToken
+
+	task.delay(0.3, function()
+		if roleDebounceToken ~= token then return end
+
+		local finalRole, finalColor, finalPrompt = role, color, shouldPromptKillAll
+		local attrRole, attrColor, attrPrompt = normalizeAlertRole(LocalPlayer:GetAttribute("Role"))
+		if attrRole then
+			finalRole, finalColor, finalPrompt = attrRole, attrColor, attrPrompt
+		end
+
+		if finalRole == "Investigator" then
+			localWasSheriff = true
+		end
+
+		if lastAnnouncedRound == roundCounter and lastAnnouncedRole == finalRole then
+			return
+		end
+		if lastAnnouncedRound == roundCounter and lastAnnouncedRole == "Killer" and finalRole == "Investigator" then
+			return
+		end
+
+		lastAnnouncedRound = roundCounter
+		lastAnnouncedRole = finalRole
+
+		local prefix = (currentMode == "FreezeTag" or finalRole == "Freezer" or finalRole == "Runner") and "BONUS ROUND — YOU ARE: " or "YOU ARE: "
+		showNotification(prefix .. finalRole:upper(), finalColor)
+
+		if finalPrompt then
+			promptKillAllIfKiller()
+		end
+	end)
+end
+
+local TAG_MAX_STUDS = 200
+
+local function getLocalDistanceFrom(worldPos)
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot then
+		return (Camera.CFrame.Position - worldPos).Magnitude
+	end
+	return (myRoot.Position - worldPos).Magnitude
+end
+
+local function computeProximityAlpha(dist)
+	if dist >= TAG_MAX_STUDS then return 0 end
+	local fadeStart = TAG_MAX_STUDS - 45
+	if dist <= fadeStart then return 1 end
+	return math.clamp(1 - ((dist - fadeStart) / 45), 0, 1)
+end
+
+local roleTrackerState = {
+	murderPlayer = nil,
+	zombieTargets = {},
+	murderIsFreezer = false,
+	sheriffPlayer = nil,
+	sheriffIsNew = false,
+	initialSheriffAssigned = false,
+}
+
+local avatarCache = {}
+local function loadAvatarAsync(userId, imageLabel)
+	if not userId or not imageLabel then return end
+	if avatarCache[userId] then
+		imageLabel.Image = avatarCache[userId]
+		return
+	end
+	task.spawn(function()
+		local ok, content = pcall(function()
+			return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+		end)
+		if ok and content then
+			avatarCache[userId] = content
+			if imageLabel and imageLabel.Parent then
+				imageLabel.Image = content
+			end
+		end
+	end)
+end
+
+-- Compact Main Window (fits Auto-Play + Ignore Model + Undo Ignored + Copy Model Name)
+local EXPANDED_SIZE = UDim2.new(0, 214, 0, 189)
+local MINIMIZED_SIZE = UDim2.new(0, 214, 0, 34)
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = MINIMIZED_SIZE
+MainFrame.Position = UDim2.new(0.04, 0, 0.09, 0)
+MainFrame.BackgroundColor3 = THEME.Bg
+MainFrame.BackgroundTransparency = 1
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+local mainStroke = addStroke(MainFrame, THEME.Border, 1, 1.2)
+
+do
+	local dragging = false
+	local dragInput, dragStart, startPos
+	MainFrame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = MainFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
+			end)
+		end
+	end)
+	MainFrame.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			MainFrame.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 34)
+TitleBar.BackgroundTransparency = 1
+TitleBar.Parent = MainFrame
+
+local PfpHolder = Instance.new("Frame")
+PfpHolder.Size = UDim2.new(0, 20, 0, 20)
+PfpHolder.Position = UDim2.new(0, 10, 0.5, -10)
+PfpHolder.BackgroundColor3 = THEME.SurfaceAlt
+PfpHolder.BackgroundTransparency = 1
+PfpHolder.Parent = TitleBar
+Instance.new("UICorner", PfpHolder).CornerRadius = UDim.new(1, 0)
+local pfpStroke = addStroke(PfpHolder, THEME.BorderActive, 1, 1)
+
+local PfpImage = Instance.new("ImageLabel")
+PfpImage.Size = UDim2.new(1, 0, 1, 0)
+PfpImage.BackgroundTransparency = 1
+PfpImage.ImageTransparency = 1
+PfpImage.Parent = PfpHolder
+Instance.new("UICorner", PfpImage).CornerRadius = UDim.new(1, 0)
+loadAvatarAsync(LocalPlayer.UserId, PfpImage)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -68, 1, 0)
+Title.Position = UDim2.new(0, 36, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "AlaVuela"
+Title.TextColor3 = THEME.Text
+Title.TextTransparency = 1
+Title.TextSize = 12
+Title.Font = FONT_BOLD
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 22, 0, 20)
+MinimizeBtn.Position = UDim2.new(1, -30, 0.5, -10)
+MinimizeBtn.BackgroundColor3 = THEME.SurfaceAlt
+MinimizeBtn.BackgroundTransparency = 1
+MinimizeBtn.Text = "+"
+MinimizeBtn.TextColor3 = THEME.Text
+MinimizeBtn.TextTransparency = 1
+MinimizeBtn.TextSize = 14
+MinimizeBtn.Font = FONT_BOLD
+MinimizeBtn.Parent = TitleBar
+Instance.new("UICorner", MinimizeBtn).CornerRadius = UDim.new(0, 6)
+local minStroke = addStroke(MinimizeBtn, THEME.Border, 1, 1)
+
+local Container = Instance.new("Frame")
+Container.Name = "Container"
+Container.Size = UDim2.new(1, -18, 1, -48)
+Container.Position = UDim2.new(0, 9, 0, 38)
+Container.BackgroundTransparency = 1
+Container.Visible = false
+Container.Parent = MainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.FillDirection = Enum.FillDirection.Vertical
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 7)
+listLayout.Parent = Container
+
+local mainFadeElements = {}
+local espEntries = {}
+
+local function createSmallToggle(order, defaultText, callback)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 26)
+	btn.BackgroundColor3 = THEME.Surface
+	btn.BackgroundTransparency = 1
+	btn.TextColor3 = THEME.Text
+	btn.TextTransparency = 1
+	btn.TextSize = 11
+	btn.Font = FONT_BOLD
+	btn.Text = defaultText
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.AutoButtonColor = false
+	btn.Parent = Container
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	local stroke = addStroke(btn, THEME.Border, 1, 1)
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 10)
+	pad.PaddingRight = UDim.new(0, 10)
+	pad.Parent = btn
+
+	local led = Instance.new("Frame")
+	led.Size = UDim2.new(0, 7, 0, 7)
+	led.Position = UDim2.new(1, -7, 0.5, -3.5)
+	led.BackgroundColor3 = Color3.fromRGB(92, 99, 114)
+	led.BackgroundTransparency = 1
+	led.BorderSizePixel = 0
+	led.Parent = btn
+	Instance.new("UICorner", led).CornerRadius = UDim.new(1, 0)
+
+	local active = false
+	table.insert(mainFadeElements, {
+		kind = "toggle",
+		btn = btn,
+		stroke = stroke,
+		led = led,
+		getActive = function() return active end,
+	})
+
+	btn.MouseButton1Click:Connect(function()
+		active = not active
+		tween(btn, TWEEN_FAST, {
+			BackgroundColor3 = active and THEME.Accent or THEME.Surface,
+			TextColor3 = THEME.Text,
+		})
+		tween(stroke, TWEEN_FAST, {
+			Color = active and THEME.BorderActive or THEME.Border,
+			Transparency = active and 0.08 or 0.25,
+		})
+		tween(led, TWEEN_FAST, {
+			BackgroundColor3 = active and THEME.Text or Color3.fromRGB(92, 99, 114),
+		})
+		callback(active)
+	end)
+	return btn
+end
+
+local function createActionButton(order, text, callback)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 26)
+	btn.BackgroundColor3 = THEME.SurfaceAlt
+	btn.BackgroundTransparency = 1
+	btn.TextColor3 = THEME.Text
+	btn.TextTransparency = 1
+	btn.TextSize = 11
+	btn.Font = FONT_BOLD
+	btn.Text = text
+	btn.AutoButtonColor = false
+	btn.Parent = Container
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	local stroke = addStroke(btn, THEME.Border, 1, 1)
+
+	table.insert(mainFadeElements, {
+		kind = "action",
+		btn = btn,
+		stroke = stroke,
+	})
+
+	btn.MouseButton1Click:Connect(function()
+		callback()
+	end)
+	return btn
+end
+
+local function removeFromIgnoreStack(model)
+	for i = #ignoredModelStack, 1, -1 do
+		if ignoredModelStack[i] == model then
+			table.remove(ignoredModelStack, i)
+		end
+	end
+end
+
+local function undoLastIgnoredModel()
+	while #ignoredModelStack > 0 do
+		local model = table.remove(ignoredModelStack)
+		if model and ignoredModels[model] then
+			ignoredModels[model] = nil
+			local hl = ignoredModelHighlights[model]
+			if hl then
+				pcall(function() hl:Destroy() end)
+				ignoredModelHighlights[model] = nil
+			end
+			if lastPickedModelInfo and lastPickedModelInfo.model == model then
+				local prev = ignoredModelStack[#ignoredModelStack]
+				if prev and prev.Parent then
+					local pName = prev.Parent.Name
+					lastPickedModelInfo = {
+						model = prev,
+						name = prev.Name,
+						parentName = pName,
+						formatted = prev.Name .. " (Folder: " .. pName .. ")",
+					}
+				else
+					lastPickedModelInfo = nil
+				end
+			end
+			showNotification("UNDO IGNORED: " .. model.Name, THEME.SubText)
+			return
+		end
+	end
+	showNotification("No ignored models to undo", THEME.SubText)
+end
+
+createSmallToggle(1, "Auto-Play", function(state)
+	autoPlayEnabled = state
+	showNotification(state and "AUTO-PLAY ENABLED (Open Spaces & Curving)" or "AUTO-PLAY DISABLED", state and THEME.Amber or THEME.SubText)
+end)
+
+createSmallToggle(2, "Ignore Model", function(state)
+	ignoreModelEnabled = state
+	showNotification(state and "IGNORE MODEL ON — Click a model to highlight red" or "IGNORE MODEL OFF", state and THEME.Danger or THEME.SubText)
+end)
+
+createActionButton(3, "Undo Ignored", function()
+	undoLastIgnoredModel()
+end)
+
+createActionButton(4, "Copy Model Name", function()
+	if not lastPickedModelInfo then
+		showNotification("No ignored model selected yet", THEME.SubText)
+		return
+	end
+	local copied = copyToClipboard(lastPickedModelInfo.formatted)
+	if copied then
+		showNotification("COPIED: " .. lastPickedModelInfo.formatted, THEME.Sheriff)
+	else
+		showNotification("MODEL: " .. lastPickedModelInfo.formatted, THEME.Amber)
+	end
+end)
+
+local function highlightIgnoredModel(model)
+	if not model or not model.Parent then return end
+	if ignoredModelHighlights[model] and ignoredModelHighlights[model].Parent then return end
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "IgnoredModelHighlight"
+	hl.Adornee = model
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.FillColor = THEME.Danger
+	hl.OutlineColor = THEME.Danger
+	hl.FillTransparency = 0.48
+	hl.OutlineTransparency = 0.05
+	hl.Parent = model
+	ignoredModelHighlights[model] = hl
+end
+
+local function toggleIgnoreModel(hitInstance)
+	if not hitInstance then return nil end
+	local model = hitInstance:FindFirstAncestorOfClass("Model")
+	if not model or model == Workspace or Players:GetPlayerFromCharacter(model) then
+		return nil
+	end
+
+	if ignoredModels[model] then
+		ignoredModels[model] = nil
+		removeFromIgnoreStack(model)
+		local hl = ignoredModelHighlights[model]
+		if hl then
+			pcall(function() hl:Destroy() end)
+			ignoredModelHighlights[model] = nil
+		end
+		showNotification("UNIGNORED: " .. model.Name, THEME.SubText)
+		return model
+	end
+
+	ignoredModels[model] = true
+	table.insert(ignoredModelStack, model)
+	highlightIgnoredModel(model)
+
+	local parentObj = model.Parent
+	local parentName = parentObj and parentObj.Name or "Workspace"
+	lastPickedModelInfo = {
+		model = model,
+		name = model.Name,
+		parentName = parentName,
+		formatted = model.Name .. " (Folder: " .. parentName .. ")",
+	}
+	showNotification("IGNORED RED: " .. lastPickedModelInfo.formatted, THEME.Danger)
+	return model
+end
+
+local function isIgnoredModelPart(part)
+	if not part then return false end
+	local ancestor = part.Parent
+	while ancestor and ancestor ~= Workspace do
+		if ancestor:IsA("Model") and ignoredModels[ancestor] then
+			return true
+		end
+		ancestor = ancestor.Parent
+	end
+	return false
+end
+
+local function getIgnoredModelRepulsion(rootPos, maxRadius)
+	local repulsion = Vector3.zero
+	local nearestDist = math.huge
+	local nearestModel = nil
+
+	for model, _ in pairs(ignoredModels) do
+		if model and model.Parent then
+			local ok, pivot = pcall(function() return model:GetPivot() end)
+			if ok and pivot then
+				local delta = rootPos - pivot.Position
+				local flat = Vector3.new(delta.X, 0, delta.Z)
+				local dist = flat.Magnitude
+				local radius = maxRadius or 24
+				if dist < radius then
+					if dist < nearestDist then
+						nearestDist = dist
+						nearestModel = model
+					end
+					local away = dist > 0.01 and flat.Unit or Vector3.new(1, 0, 0)
+					local weight = (radius - dist) / radius
+					repulsion += away * (weight * weight * 3.8)
+				end
+			end
+		else
+			ignoredModels[model] = nil
+			ignoredModelHighlights[model] = nil
+			removeFromIgnoreStack(model)
+		end
+	end
+
+	return repulsion, nearestModel, nearestDist
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not ignoreModelEnabled or gameProcessed then return end
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+
+	local pos = input.Position
+	local ray = Camera:ViewportPointToRay(pos.X, pos.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { LocalPlayer.Character }
+
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * 400, params)
+	if result and result.Instance then
+		toggleIgnoreModel(result.Instance)
+	end
+end)
+
+local isMinimized = true
+local panelFadeToken = 0
+
+local function setPanelFade(fadeIn)
+	panelFadeToken += 1
+	local token = panelFadeToken
+
+	if fadeIn then
+		Container.Visible = true
+		for _, item in ipairs(mainFadeElements) do
+			if item.kind == "action" then
+				tween(item.btn, TWEEN_FADE, { BackgroundTransparency = 0.06, TextTransparency = 0 })
+				tween(item.stroke, TWEEN_FADE, { Transparency = 0.22 })
+			else
+				local active = item.getActive()
+				tween(item.btn, TWEEN_FADE, { BackgroundTransparency = 0.06, TextTransparency = 0 })
+				tween(item.stroke, TWEEN_FADE, { Transparency = active and 0.08 or 0.25 })
+				tween(item.led, TWEEN_FADE, { BackgroundTransparency = 0 })
+			end
+		end
+	else
+		for _, item in ipairs(mainFadeElements) do
+			tween(item.btn, TWEEN_FAST, { BackgroundTransparency = 1, TextTransparency = 1 })
+			tween(item.stroke, TWEEN_FAST, { Transparency = 1 })
+			if item.led then
+				tween(item.led, TWEEN_FAST, { Transparency = 1 })
+			end
+		end
+
+		task.delay(0.16, function()
+			if panelFadeToken ~= token or not isMinimized then return end
+			Container.Visible = false
+		end)
+	end
+end
+
+MinimizeBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	MinimizeBtn.Text = isMinimized and "+" or "–"
+	if isMinimized then
+		setPanelFade(false)
+		tween(MainFrame, TWEEN_UI, { Size = MINIMIZED_SIZE })
+		tween(mainStroke, TWEEN_FAST, { Color = THEME.Border, Transparency = 0.1 })
+	else
+		tween(MainFrame, TWEEN_POP, { Size = EXPANDED_SIZE })
+		tween(mainStroke, TWEEN_FAST, { Color = THEME.BorderActive, Transparency = 0.15 })
+		setPanelFade(true)
+	end
+end)
+
+task.spawn(function()
+	tween(MainFrame, TWEEN_FADE, { Position = UDim2.new(0.04, 0, 0.11, 0), BackgroundTransparency = 0.04 })
+	tween(mainStroke, TWEEN_FADE, { Transparency = 0.1 })
+	tween(PfpHolder, TWEEN_FADE, { BackgroundTransparency = 0.08 })
+	tween(pfpStroke, TWEEN_FADE, { Transparency = 0.25 })
+	tween(PfpImage, TWEEN_FADE, { ImageTransparency = 0 })
+	tween(Title, TWEEN_FADE, { TextTransparency = 0 })
+	tween(MinimizeBtn, TWEEN_FADE, { BackgroundTransparency = 0.08, TextTransparency = 0 })
+	tween(minStroke, TWEEN_FADE, { Transparency = 0.25 })
+end)
+
+--------------------------------------------------------------------------------
+-- Client-Sided Live Path Render
+--------------------------------------------------------------------------------
+local pathRenderFolder = Workspace:FindFirstChild("AlaVuelaPathRender") or Instance.new("Folder")
+pathRenderFolder.Name = "AlaVuelaPathRender"
+pathRenderFolder.Parent = Workspace
+
+local pathDestPart = Instance.new("Part")
+pathDestPart.Name = "DestMarker"
+pathDestPart.Size = Vector3.new(1.1, 0.25, 1.1)
+pathDestPart.Anchored = true
+pathDestPart.CanCollide = false
+pathDestPart.Material = Enum.Material.Neon
+pathDestPart.Color = THEME.Sheriff
+pathDestPart.Transparency = 1
+pathDestPart.Parent = pathRenderFolder
+
+local pathLinePart = Instance.new("Part")
+pathLinePart.Name = "PathLine"
+pathLinePart.Size = Vector3.new(0.18, 0.18, 1)
+pathLinePart.Anchored = true
+pathLinePart.CanCollide = false
+pathLinePart.Material = Enum.Material.Neon
+pathLinePart.Color = THEME.Sheriff
+pathLinePart.Transparency = 1
+pathLinePart.Parent = pathRenderFolder
+
+local function updatePathVisual(originPos, destPos, enabled)
+	if not enabled or not originPos or not destPos then
+		pathDestPart.Transparency = 1
+		pathLinePart.Transparency = 1
+		return
+	end
+	local delta = destPos - originPos
+	local dist = delta.Magnitude
+	if dist < 1.5 then
+		pathDestPart.Transparency = 1
+		pathLinePart.Transparency = 1
+		return
+	end
+	pathDestPart.Transparency = 0.25
+	pathDestPart.Position = destPos + Vector3.new(0, 0.25, 0)
+	pathLinePart.Transparency = 0.45
+	pathLinePart.Size = Vector3.new(0.16, 0.16, dist)
+	pathLinePart.CFrame = CFrame.lookAt(originPos, destPos) * CFrame.new(0, 0, -dist * 0.5)
+end
+
+--------------------------------------------------------------------------------
+-- 3. Helper Functions: Inventory & Gun/Knife Checks
+--------------------------------------------------------------------------------
+local function isGunTool(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local n = tool.Name:lower()
+	return registeredRevolvers[n] or n:find("gun") or n:find("revolver") or n:find("pistol") or n:find("blaster")
+end
+
+local function isKnifeTool(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local n = tool.Name:lower()
+	return registeredKnifes[n] or n:find("knife") or n:find("blade") or n:find("dagger") or n:find("killer")
+end
+
+local function hasEquippedKnife(player)
+	local char = player and player.Character
+	if not char then return false end
+	local tool = char:FindFirstChildWhichIsA("Tool")
+	return tool ~= nil and isKnifeTool(tool)
+end
+
+local function hasEquippedGun(player)
+	local char = player and player.Character
+	if not char then return false end
+	local tool = char:FindFirstChildWhichIsA("Tool")
+	return tool ~= nil and isGunTool(tool)
+end
+
+local function getLocalEquippedWeaponState()
+	local char = LocalPlayer.Character
+	if not char then return false, false end
+	local tool = char:FindFirstChildWhichIsA("Tool")
+	if not tool then return false, false end
+	local holdingGun = isGunTool(tool)
+	local holdingKnife = isKnifeTool(tool)
+	local role = LocalPlayer:GetAttribute("Role") or (LocalPlayer.Team and LocalPlayer.Team.Name) or ""
+	local isLocalMurder = (role == "Killer" or role == "Murderer" or role == "Murder" or role == "Freezer") or holdingKnife
+	return holdingGun, (holdingKnife and isLocalMurder)
+end
+
+local function isPlayerAlive(player)
+	local char = player and player.Character
+	if not char or not char.Parent then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.Health > 0
+end
+
+local function isPlayerZombie(player)
+	if not player then return false end
+	local role = tostring(player:GetAttribute("Role") or (player.Team and player.Team.Name) or ""):lower()
+	if role:find("zomb") or role:find("infect") then return true end
+	local char = player.Character
+	if char and (char:GetAttribute("Zombie") == true or char:GetAttribute("Infected") == true) then
+		return true
+	end
+	return false
+end
+
+local hideSpotPos
+local hideSpotExpiresAt = 0
+
+local function refreshRoleTracker()
+	local foundMurder, isFreezerMurder = nil, false
+	local foundSheriff = nil
+	table.clear(roleTrackerState.zombieTargets)
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		local char = p.Character
+		local role = tostring(p:GetAttribute("Role") or (p.Team and p.Team.Name) or "")
+		local roleLower = role:lower()
+		local hasRed, hasBlue = checkInventoryForRole(p, char)
+		local alive = isPlayerAlive(p)
+
+		if alive and isPlayerZombie(p) then
+			table.insert(roleTrackerState.zombieTargets, p)
+		end
+
+		if alive and (roleLower:find("freez") or role == "Killer" or role == "Murderer" or role == "Murder" or hasRed) then
+			if not foundMurder then
+				foundMurder = p
+				isFreezerMurder = roleLower:find("freez") ~= nil
+			end
+			if p ~= LocalPlayer and hasEquippedKnife(p) and not announcedKnifePlayers[p] then
+				announcedKnifePlayers[p] = true
+				survivalModeForced = true
+				hideSpotPos = nil
+				hideSpotExpiresAt = 0
+				showNotification("MURDER PULLED KNIFE: " .. p.Name .. " — Survival mode", THEME.Danger)
+			end
+		end
+
+		if alive and (hasBlue or roleLower:find("sheriff") or roleLower:find("investigator")) then
+			if not foundSheriff then
+				foundSheriff = p
+			end
+			if p ~= LocalPlayer and hasEquippedGun(p) and not announcedSheriffGunPlayers[p] then
+				announcedSheriffGunPlayers[p] = true
+				showNotification("SHERIFF PULLED GUN: " .. p.Name, THEME.Sheriff)
+			end
+		end
+	end
+
+	roleTrackerState.murderPlayer = foundMurder
+	roleTrackerState.murderIsFreezer = foundMurder ~= nil and isFreezerMurder
+
+	if foundSheriff then
+		if roleTrackerState.sheriffPlayer and roleTrackerState.sheriffPlayer ~= foundSheriff then
+			roleTrackerState.sheriffIsNew = true
+		elseif not roleTrackerState.initialSheriffAssigned then
+			roleTrackerState.sheriffIsNew = false
+		end
+		roleTrackerState.initialSheriffAssigned = true
+		roleTrackerState.sheriffPlayer = foundSheriff
+	else
+		if roleTrackerState.sheriffPlayer then
+			roleTrackerState.sheriffIsNew = true
+		end
+		roleTrackerState.sheriffPlayer = nil
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 4. Soft Avatar-Friendly ESP + Freezer Highlight + Gun-Only Killer Reticle
+--------------------------------------------------------------------------------
+local function getRoleMeta(player, character)
+	local role = tostring(player:GetAttribute("Role") or (player.Team and player.Team.Name) or "")
+	local roleLower = role:lower()
+	local hasRedTool, hasBlueTool = checkInventoryForRole(player, character)
+	local isFreezer = roleLower:find("freez") ~= nil
+	local isZombie = isPlayerZombie(player)
+	local isMurder = (role == "Killer" or role == "Murderer" or role == "Murder" or isFreezer or hasRedTool or isZombie)
+	local isSheriff = (role == "Investigator" or role == "Sheriff" or role == "Runner" or hasBlueTool)
+
+	if isFreezer then
+		return THEME.Freezer, Color3.fromRGB(22, 88, 128), true, false, true
+	elseif isMurder then
+		return THEME.Danger, Color3.fromRGB(120, 18, 22), true, false, false
+	elseif isSheriff then
+		return THEME.Sheriff, Color3.fromRGB(20, 62, 110), false, true, false
+	else
+		return THEME.Innocent, Color3.fromRGB(48, 52, 60), false, false, false
+	end
+end
+
+local function findClosestAlivePlayer(myRoot)
+	local closestPlayer, closestDist = nil, math.huge
+	if not myRoot then return nil, math.huge end
+	for _, entry in ipairs(espEntries) do
+		local p, char, hrp = entry.player, entry.character, entry.hrp
+		if p and p ~= LocalPlayer and char and char.Parent and hrp and hrp.Parent then
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				local d = (hrp.Position - myRoot.Position).Magnitude
+				if d < closestDist then
+					closestDist = d
+					closestPlayer = p
+				end
+			end
+		end
+	end
+	return closestPlayer, closestDist
+end
+
+local function findClosestInnocentPlayer(myRoot)
+	local best, bestDist = nil, math.huge
+	if not myRoot then return nil, math.huge end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) and not isPlayerZombie(p) and p ~= roleTrackerState.murderPlayer then
+			local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local d = (hrp.Position - myRoot.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					best = p
+				end
+			end
+		end
+	end
+	return best, bestDist
+end
+
+local function makeCornerTick(parent, anchor, pos, sizeX, sizeY)
+	local f = Instance.new("Frame")
+	f.AnchorPoint = anchor
+	f.Position = pos
+	f.Size = UDim2.new(0, sizeX, 0, sizeY)
+	f.BackgroundColor3 = THEME.Text
+	f.BorderSizePixel = 0
+	f.Parent = parent
+	return f
+end
+
+local function setupESP(character, player)
+	if player == LocalPlayer then return end
+	local hrp = character:WaitForChild("HumanoidRootPart", 5)
+	if not hrp then return end
+
+	if character:FindFirstChild("ScriptESP") then character.ScriptESP:Destroy() end
+	if hrp:FindFirstChild("SharpBoxESP") then hrp.SharpBoxESP:Destroy() end
+	if hrp:FindFirstChild("SharpRoleTag") then hrp.SharpRoleTag:Destroy() end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "ScriptESP"
+	highlight.Adornee = character
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.FillTransparency = 0.92
+	highlight.OutlineTransparency = 0.42
+	highlight.Parent = character
+
+	local boxGui = Instance.new("BillboardGui")
+	boxGui.Name = "SharpBoxESP"
+	boxGui.Adornee = hrp
+	boxGui.Size = UDim2.new(3.2, 0, 3.2, 0)
+	boxGui.StudsOffset = Vector3.new(0, 0.1, 0)
+	boxGui.AlwaysOnTop = true
+	boxGui.MaxDistance = TAG_MAX_STUDS
+	boxGui.Enabled = false
+	boxGui.Parent = hrp
+
+	local squareFrame = Instance.new("Frame")
+	squareFrame.Size = UDim2.new(1, 0, 1, 0)
+	squareFrame.BackgroundTransparency = 1
+	squareFrame.Parent = boxGui
+	local boxStroke = addStroke(squareFrame, THEME.Text, 1, 1.2)
+
+	local brackets = {
+		makeCornerTick(squareFrame, Vector2.new(0, 0), UDim2.new(0, -2, 0, -2), 8, 1.5),
+		makeCornerTick(squareFrame, Vector2.new(0, 0), UDim2.new(0, -2, 0, -2), 1.5, 8),
+		makeCornerTick(squareFrame, Vector2.new(1, 0), UDim2.new(1, 2, 0, -2), 8, 1.5),
+		makeCornerTick(squareFrame, Vector2.new(1, 0), UDim2.new(1, 2, 0, -2), 1.5, 8),
+		makeCornerTick(squareFrame, Vector2.new(0, 1), UDim2.new(0, -2, 1, 2), 8, 1.5),
+		makeCornerTick(squareFrame, Vector2.new(0, 1), UDim2.new(0, -2, 1, 2), 1.5, 8),
+		makeCornerTick(squareFrame, Vector2.new(1, 1), UDim2.new(1, 2, 1, 2), 8, 1.5),
+		makeCornerTick(squareFrame, Vector2.new(1, 1), UDim2.new(1, 2, 1, 2), 1.5, 8),
+	}
+
+	table.insert(espEntries, {
+		player = player,
+		character = character,
+		hrp = hrp,
+		highlight = highlight,
+		boxGui = boxGui,
+		boxStroke = boxStroke,
+		brackets = brackets,
+		currentScale = 3.2,
+		squareAlpha = 0,
+		lastMetaTick = 0,
+		color = THEME.Innocent,
+		fillColor = Color3.fromRGB(48, 52, 60),
+		isMurder = false,
+		isSheriff = false,
+		isFreezer = false,
+	})
+end
+
+RunService.RenderStepped:Connect(function()
+	local now = os.clock()
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local holdingGun, localMurderKnife = getLocalEquippedWeaponState()
+	local closestPlayer = (localMurderKnife and myRoot) and findClosestAlivePlayer(myRoot) or nil
+
+	if killAllActive and myRoot then
+		local clusterCFrame = myRoot.CFrame * CFrame.new(0, 0, -3.5)
+		local aliveTargets = 0
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LocalPlayer and p.Character then
+				local targetRoot = p.Character:FindFirstChild("HumanoidRootPart")
+				local targetHum = p.Character:FindFirstChildOfClass("Humanoid")
+				local isAlive = targetRoot and targetHum and targetHum.Health > 0
+				if isAlive then
+					aliveTargets += 1
+					if not savedHitboxStates[targetRoot] then
+						savedHitboxStates[targetRoot] = {
+							Size = targetRoot.Size,
+							Transparency = targetRoot.Transparency,
+							CanCollide = targetRoot.CanCollide,
+							Massless = targetRoot.Massless,
+						}
+					end
+					pcall(function()
+						targetRoot.CanCollide = false
+						targetRoot.Massless = true
+						targetRoot.Transparency = 0.72
+						targetRoot.Size = Vector3.new(6.5, 6.5, 6.5)
+						targetRoot.CFrame = clusterCFrame
+					end)
+				elseif targetRoot and savedHitboxStates[targetRoot] then
+					restorePartState(targetRoot, savedHitboxStates[targetRoot])
+					savedHitboxStates[targetRoot] = nil
+				end
+			end
+		end
+
+		for part, state in pairs(savedHitboxStates) do
+			local parentModel = part and part.Parent
+			local hum = parentModel and parentModel:FindFirstChildOfClass("Humanoid")
+			if not parentModel or not parentModel.Parent or not hum or hum.Health <= 0 then
+				restorePartState(part, state)
+				savedHitboxStates[part] = nil
+			end
+		end
+
+		if aliveTargets == 0 then
+			setKillAllState(false)
+			showNotification("KILL ALL COMPLETE — Hitboxes restored", THEME.Amber)
+		end
+	end
+
+	for i = #espEntries, 1, -1 do
+		local e = espEntries[i]
+		local char, hrp, hl = e.character, e.hrp, e.highlight
+
+		if not char or not char.Parent or not hrp or not hrp.Parent or not hl or not hl.Parent then
+			table.remove(espEntries, i)
+			continue
+		end
+
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then
+			hl.Enabled = false
+			e.squareAlpha = math.max(0, e.squareAlpha - 0.14)
+			e.boxGui.Enabled = false
+			continue
+		end
+
+		if now - e.lastMetaTick >= 0.25 then
+			e.lastMetaTick = now
+			e.color, e.fillColor, e.isMurder, e.isSheriff, e.isFreezer = getRoleMeta(e.player, char)
+		end
+
+		local dist = getLocalDistanceFrom(hrp.Position)
+		local prox = computeProximityAlpha(dist)
+		local inRange = prox > 0.01
+
+		local isGunFocusMurder = holdingGun and e.isMurder
+		local isKnifeFocusClosest = localMurderKnife and (e.player == closestPlayer)
+
+		hl.Enabled = inRange
+		if inRange then
+			local activeColor = e.color
+			local activeFill = e.fillColor
+			local fillTrans = e.isFreezer and 0.84 or 0.93
+			local outlineTrans = e.isFreezer and 0.22 or 0.45
+
+			if isGunFocusMurder then
+				activeColor = e.isFreezer and THEME.Freezer or THEME.Danger
+				activeFill = e.isFreezer and Color3.fromRGB(22, 88, 128) or Color3.fromRGB(165, 16, 22)
+				fillTrans = 0.86
+				outlineTrans = 0.30
+			elseif isKnifeFocusClosest then
+				local pulse = (math.sin(now * 6.5) + 1) * 0.5
+				activeColor = e.isFreezer and THEME.Freezer or THEME.Danger
+				activeFill = e.isFreezer and Color3.fromRGB(22, 88, 128) or Color3.fromRGB(155, 14, 20)
+				fillTrans = 0.84 + (pulse * 0.12)
+				outlineTrans = 0.35 + (pulse * 0.45)
+			end
+
+			hl.FillColor = activeFill
+			hl.OutlineColor = activeColor
+			hl.FillTransparency = math.clamp(fillTrans + ((1 - prox) * 0.06), 0.78, 0.98)
+			hl.OutlineTransparency = math.clamp(outlineTrans + ((1 - prox) * 0.5), 0.2, 0.95)
+		end
+
+		local wantSquare = e.isMurder and holdingGun and inRange
+		local targetAlpha = wantSquare and (0.68 * prox) or 0
+		e.squareAlpha = e.squareAlpha + (targetAlpha - e.squareAlpha) * 0.16
+		if e.squareAlpha < 0.015 and not wantSquare then
+			e.squareAlpha = 0
+		end
+
+		e.boxGui.Enabled = e.squareAlpha > 0.01
+		if e.boxGui.Enabled then
+			local targetScale = 2.95
+			e.currentScale = e.currentScale + (targetScale - e.currentScale) * 0.18
+			e.boxGui.Size = UDim2.new(e.currentScale, 0, e.currentScale, 0)
+
+			local strokeTrans = math.clamp(1 - e.squareAlpha, 0.25, 1)
+			local bracketTrans = math.clamp(1 - (e.squareAlpha * 0.92), 0.32, 1)
+			e.boxStroke.Color = e.isFreezer and THEME.Freezer or THEME.Danger
+			e.boxStroke.Thickness = 1.2
+			e.boxStroke.Transparency = strokeTrans
+
+			local bracketOffset = 2
+			for idx, b in ipairs(e.brackets) do
+				b.BackgroundColor3 = THEME.Text
+				b.BackgroundTransparency = bracketTrans
+				if idx == 1 or idx == 2 then b.Position = UDim2.new(0, -bracketOffset, 0, -bracketOffset)
+				elseif idx == 3 or idx == 4 then b.Position = UDim2.new(1, bracketOffset, 0, -bracketOffset)
+				elseif idx == 5 or idx == 6 then b.Position = UDim2.new(0, -bracketOffset, 1, bracketOffset)
+				else b.Position = UDim2.new(1, bracketOffset, 1, bracketOffset) end
+			end
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- Player ESP Hooks
+--------------------------------------------------------------------------------
+local function hookPlayerEvents(player)
+	if player == LocalPlayer then return end
+	player.CharacterAdded:Connect(function(char)
+		setupESP(char, player)
+	end)
+	if player.Character then
+		setupESP(player.Character, player)
+	end
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+	hookPlayerEvents(player)
+end
+Players.PlayerAdded:Connect(function(player)
+	hookPlayerEvents(player)
+end)
+
+--------------------------------------------------------------------------------
+-- 5. Helper Functions: Sheriff Checks
+--------------------------------------------------------------------------------
+local function isSheriff(player)
+	if not player or player == LocalPlayer then return false end
+	local char = player.Character
+	if not char then return false end
+	local role = player:GetAttribute("Role") or (player.Team and player.Team.Name) or ""
+	local _, hasBlueTool = checkInventoryForRole(player, char)
+	return (role == "Investigator" or role == "Sheriff" or hasBlueTool)
+end
+
+--------------------------------------------------------------------------------
+-- 6. Soft Dropped Gun ESP & 1-Drop Round Alert
+--------------------------------------------------------------------------------
+local notifiedDroppedGuns = {}
+local roundGunDropCount = 0
+local gunHolderHistory = {}
+
+local function attachDroppedGunESP(obj)
+	if obj:FindFirstChild("DroppedGunHighlight") then return end
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "DroppedGunHighlight"
+	hl.Adornee = obj
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.FillColor = Color3.fromRGB(48, 152, 255)
+	hl.OutlineColor = THEME.Sheriff
+	hl.FillTransparency = 0.85
+	hl.OutlineTransparency = 0.35
+	hl.Parent = obj
+
+	local anchorPart = obj:IsA("BasePart") and obj or obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart")
+	if anchorPart and not anchorPart:FindFirstChild("DroppedGunBeacon") then
+		local bg = Instance.new("BillboardGui")
+		bg.Name = "DroppedGunBeacon"
+		bg.Adornee = anchorPart
+		bg.Size = UDim2.new(1.8, 0, 1.8, 0)
+		bg.StudsOffset = Vector3.new(0, 0.55, 0)
+		bg.AlwaysOnTop = true
+		bg.MaxDistance = TAG_MAX_STUDS
+		bg.Parent = anchorPart
+
+		local ring = Instance.new("Frame")
+		ring.AnchorPoint = Vector2.new(0.5, 0.5)
+		ring.Position = UDim2.new(0.5, 0, 0.5, 0)
+		ring.Size = UDim2.new(0.62, 0, 0.62, 0)
+		ring.BackgroundColor3 = THEME.Sheriff
+		ring.BackgroundTransparency = 0.88
+		ring.Parent = bg
+		Instance.new("UICorner", ring).CornerRadius = UDim.new(1, 0)
+		addStroke(ring, THEME.Sheriff, 0.32, 1.3)
+
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.new(0.5, 0, 0.5, 0)
+		dot.Size = UDim2.new(0.24, 0, 0.24, 0)
+		dot.BackgroundColor3 = THEME.Text
+		dot.BackgroundTransparency = 0.25
+		dot.Parent = bg
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.15)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			local _, hasBlue = checkInventoryForRole(p, char)
+			if hasBlue then gunHolderHistory[p] = true end
+		end
+
+		for _, obj in ipairs(Workspace:GetChildren()) do
+			local nameLower = obj.Name:lower()
+			if nameLower:find("gun") or nameLower:find("drop") or nameLower:find("revolver") then
+				attachDroppedGunESP(obj)
+				if not notifiedDroppedGuns[obj] and roundGunDropCount < 1 then
+					notifiedDroppedGuns[obj] = true
+					roundGunDropCount += 1
+					if inRound then
+						showNotification("SHERIFF DOWN — Gun dropped!", THEME.Sheriff)
+					end
+				end
+			end
+		end
+
+		refreshRoleTracker()
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 7. Soft Ragdoll ESP + Original Sheriff Death Alert
+--------------------------------------------------------------------------------
+local notifiedDeadSheriffs = {}
+
+local function setupRagdollHighlight(player, char)
+	local hum = char:WaitForChild("Humanoid", 5)
+	if hum then
+		hum.Died:Connect(function()
+			local wasOriginalSheriff = isSheriff(player) and not gunHolderHistory[player]
+			if wasOriginalSheriff and roundGunDropCount < 1 and not notifiedDeadSheriffs[char] then
+				notifiedDeadSheriffs[char] = true
+				roundGunDropCount += 1
+				if player ~= LocalPlayer then
+					showNotification("Sheriff died (" .. player.Name .. ") — Gun dropped!", THEME.Amber)
+				end
+			end
+			refreshRoleTracker()
+			task.wait(0.5)
+			if char and not char:FindFirstChild("RagdollHighlight") then
+				local hl = Instance.new("Highlight")
+				hl.Name = "RagdollHighlight"
+				hl.Adornee = char
+				hl.FillTransparency = 0.85
+				hl.OutlineTransparency = 0.45
+				hl.Parent = char
+				task.spawn(function()
+					while hl and hl.Parent do
+						local pulse = (math.sin(tick() * 3) + 1) * 0.5
+						hl.FillColor = Color3.fromRGB(36, 40, 48)
+						hl.OutlineColor = THEME.Amber:Lerp(THEME.Danger, pulse)
+						task.wait(0.1)
+					end
+				end)
+			end
+		end)
+	end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+	p.CharacterAdded:Connect(function(char) setupRagdollHighlight(p, char) end)
+	if p.Character then setupRagdollHighlight(p, p.Character) end
+end
+Players.PlayerAdded:Connect(function(p)
+	p.CharacterAdded:Connect(function(char) setupRagdollHighlight(p, char) end)
+end)
+
+--------------------------------------------------------------------------------
+-- 8. Event Notifications + Bonus Roles + Auto-Vote + Debounced Role Sayer
+--------------------------------------------------------------------------------
+local function resolveWinnerName(winnerArg)
+	if typeof(winnerArg) == "Instance" and winnerArg:IsA("Player") then
+		return winnerArg.Name
+	elseif type(winnerArg) == "string" and winnerArg ~= "" then
+		return winnerArg
+	end
+	return nil
+end
+
+local function announceWinnerIfNotSelf(winnerName, tag)
+	if not winnerName or winnerName == LocalPlayer.Name then return end
+	local key = tostring(roundCounter) .. ":" .. tostring(tag or "") .. ":" .. winnerName
+	if announcedWinnerKey == key then return end
+	announcedWinnerKey = key
+end
+
+local function triggerWinCelebrateIfMurderAlive()
+	if lastWinAnnounced then return end
+	local roleAttr = tostring(LocalPlayer:GetAttribute("Role") or ""):lower()
+	local isLocalMurder = roleAttr:find("killer") or roleAttr:find("murder") or roleAttr:find("freezer")
+	if not isLocalMurder or not isPlayerAlive(LocalPlayer) then return end
+
+	lastWinAnnounced = true
+
+	local myChar = LocalPlayer.Character
+	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+	local mRoot = roleTrackerState.murderPlayer and roleTrackerState.murderPlayer.Character and roleTrackerState.murderPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if myHum and mRoot then
+		myHum:MoveTo(mRoot.Position)
+	end
+end
+
+local function resetRoundTracking()
+	inRound = false
+	roundStartedAt = 0
+	roundInitialAliveCount = 0
+	survivalModeForced = false
+	currentMode = nil
+	localWasSheriff = false
+	roleTrackerState.murderPlayer = nil
+	table.clear(roleTrackerState.zombieTargets)
+	roleTrackerState.sheriffPlayer = nil
+	roleTrackerState.sheriffIsNew = false
+	roleTrackerState.initialSheriffAssigned = false
+	table.clear(announcedKnifePlayers)
+	table.clear(announcedSheriffGunPlayers)
+	refreshRoleTracker()
+	lastAnnouncedRound = 0
+	lastAnnouncedRole = nil
+	roleDebounceToken += 1
+	setKillAllState(false)
+	hideKillAllPrompt()
+	updatePathVisual(nil, nil, false)
+end
+
+if SetCameraEvent and SetCameraEvent:IsA("RemoteEvent") then
+	SetCameraEvent.OnClientEvent:Connect(function(kind, winnerA, winnerB)
+		if kind == "ZombiesWin" or kind == "SheriffWin" then
+			local wName = resolveWinnerName(winnerA) or resolveWinnerName(winnerB)
+			announceWinnerIfNotSelf(wName, kind)
+		end
+	end)
+end
+
+if VotingBegunEvent and VotingBegunEvent:IsA("RemoteEvent") then
+	VotingBegunEvent.OnClientEvent:Connect(function(modesTable)
+		if type(modesTable) ~= "table" then return end
+		if modesTable["More Roles"] and type(modesTable["More Roles"].Roles) == "table" then
+			moreRolesSnapshot = modesTable["More Roles"].Roles
+		end
+
+		if autoPlayEnabled then
+			local choices = {}
+			for modeName, _ in pairs(modesTable) do
+				if type(modeName) == "string" then
+					table.insert(choices, modeName)
+				end
+			end
+			if #choices > 0 then
+				local pick = choices[math.random(1, #choices)]
+				task.delay(math.random(10, 22) * 0.1, function()
+					if VoteEvent and VoteEvent:IsA("RemoteEvent") then
+						pcall(function() VoteEvent:FireServer(pick) end)
+					elseif VotedEvent and VotedEvent:IsA("RemoteEvent") then
+						pcall(function() VotedEvent:FireServer(pick) end)
+					end
+					showNotification("AUTO-VOTED: " .. pick, THEME.Amber)
+				end)
+			end
+		end
+	end)
+end
+
+if VotedEvent and VotedEvent:IsA("RemoteEvent") then
+	VotedEvent.OnClientEvent:Connect(function(votes)
+		if type(votes) ~= "table" then return end
+		local counts = {}
+		for _, modeName in pairs(votes) do
+			if type(modeName) == "string" then
+				counts[modeName] = (counts[modeName] or 0) + 1
+			end
+		end
+		local bestMode, bestCount = nil, 0
+		for modeName, c in pairs(counts) do
+			if c > bestCount then
+				bestCount = c
+				bestMode = modeName
+			end
+		end
+		if bestMode then
+			currentMode = bestMode
+		end
+	end)
+end
+
+if GameEvent and GameEvent:IsA("RemoteEvent") then
+	GameEvent.OnClientEvent:Connect(function(...)
+		local args = {...}
+		local header = args[1]
+		local data = args[2]
+		local extra = args[3]
+
+		if type(extra) == "table" and extra.ModesSettings and extra.ModesSettings.Modes then
+			local moreRolesMode = extra.ModesSettings.Modes["More Roles"]
+			if moreRolesMode and type(moreRolesMode.Roles) == "table" then
+				moreRolesSnapshot = moreRolesMode.Roles
+			end
+		end
+
+		if header == "EndGame" then
+			local outcome = data
+			local wName = resolveWinnerName(args[3]) or resolveWinnerName(args[4])
+			if wName == LocalPlayer.Name then
+				triggerWinCelebrateIfMurderAlive()
+			else
+				announceWinnerIfNotSelf(wName, outcome)
+			end
+			resetRoundTracking()
+			return
+		end
+
+		if header == "SetRoles" then
+			if type(data) == "string" then
+				currentMode = data
+				if data == "FreezeTag" then
+					showNotification("BONUS ROUND: FreezeTag", THEME.Sheriff)
+				elseif data:lower():find("infect") or data:lower():find("zomb") then
+					showNotification("BONUS ROUND: Zombie / Infection", THEME.Danger)
+				end
+			end
+			return
+		end
+
+		if header == "VoteEnded" and type(extra) == "table" then
+			inRound = true
+			roundStartedAt = os.clock()
+			task.spawn(function()
+				scanForRawMapPath(detectMapCandidateName(), true)
+			end)
+			return
+		end
+
+		if type(data) == "table" then
+			if data.PlayersInGame then
+				roundCounter += 1
+				inRound = true
+				roundStartedAt = os.clock()
+				survivalModeForced = false
+				lastWinAnnounced = false
+				announcedWinnerKey = ""
+				localWasSheriff = false
+				roleTrackerState.murderPlayer = nil
+				table.clear(roleTrackerState.zombieTargets)
+				roleTrackerState.sheriffPlayer = nil
+				roleTrackerState.sheriffIsNew = false
+				roleTrackerState.initialSheriffAssigned = false
+				lastAnnouncedRound = 0
+				lastAnnouncedRole = nil
+				killAllPromptedRound = 0
+				roundGunDropCount = 0
+				table.clear(announcedKnifePlayers)
+				table.clear(announcedSheriffGunPlayers)
+				table.clear(notifiedDroppedGuns)
+				table.clear(notifiedDeadSheriffs)
+				table.clear(gunHolderHistory)
+
+				task.spawn(function()
+					scanForRawMapPath(detectMapCandidateName(), true)
+				end)
+
+				local aliveCount = 0
+				local localEventRole = nil
+				for pName, role in pairs(data.PlayersInGame) do
+					aliveCount += 1
+					local cleanName = pName:gsub(" %*me%*", "")
+					local targetPlayer = Players:FindFirstChild(cleanName)
+					if targetPlayer == LocalPlayer then
+						localEventRole = role
+						local rLower = tostring(role or ""):lower()
+						if rLower:find("sheriff") or rLower:find("investigator") then
+							localWasSheriff = true
+						end
+					end
+					if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("Head") then
+						showOverheadRole(targetPlayer.Character.Head, cleanName, role)
+					end
+				end
+				roundInitialAliveCount = math.max(aliveCount, #Players:GetPlayers())
+
+				refreshRoleTracker()
+				if localEventRole then
+					queueRoleAnnouncement(localEventRole)
+				end
+			elseif data.State == "Lobby" or data.GameEnded or data.RoundEnded then
+				triggerWinCelebrateIfMurderAlive()
+				resetRoundTracking()
+			end
+		end
+	end)
+end
+
+LocalPlayer:GetAttributeChangedSignal("Role"):Connect(function()
+	local raw = tostring(LocalPlayer:GetAttribute("Role") or "")
+	if raw == "" or raw == "Lobby" or raw == "Spectator" then
+		localWasSheriff = false
+		lastAnnouncedRole = nil
+		setKillAllState(false)
+		hideKillAllPrompt()
+		refreshRoleTracker()
+		return
+	end
+	queueRoleAnnouncement(raw)
+	refreshRoleTracker()
+end)
+
+--------------------------------------------------------------------------------
+-- 9. Smooth Open-Space Auto-Play (Curving + 3s Face Nearby Players)
+--------------------------------------------------------------------------------
+local autoPlayParams = RaycastParams.new()
+autoPlayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local smoothHeading = Vector3.new(0, 0, -1)
+local roamGoalPos = nil
+local roamGoalExpiresAt = 0
+hideSpotExpiresAt = 0
+local lastPathComputeAt = 0
+local currentWaypoints = {}
+local waypointIndex = 1
+local stuckCheckPos = nil
+local stuckCheckAt = 0
+local lastJumpTick = 0
+local lastShotTick = 0
+local lastThrowTick = 0
+
+local backOffUntil = 0
+local backOffDir = Vector3.zero
+local jumpSuppressUntil = 0
+local lastGoalResetAt = 0
+local jukeUntil = 0
+local jukeDir = Vector3.zero
+local climbingPolePart = nil
+local climbLockUntil = 0
+
+-- Social Face-Player State (3 seconds)
+local faceTargetPlayer = nil
+local faceUntil = 0
+local playerFaceCooldowns = {} -- [Player] = os.clock() when allowed again
+
+local cachedEntries = {}
+local lastEntryScanAt = 0
+
+LocalPlayer.CharacterAdded:Connect(function()
+	roamGoalPos = nil
+	hideSpotPos = nil
+	currentWaypoints = {}
+	waypointIndex = 1
+	stuckCheckPos = nil
+	backOffUntil = 0
+	jukeUntil = 0
+	climbingPolePart = nil
+	faceTargetPlayer = nil
+	faceUntil = 0
+	updatePathVisual(nil, nil, false)
+end)
+
+local function findNearestMapPathIndex(pos, offset)
+	if #activeMapPath == 0 then return 1 end
+	local bestIdx, bestDist = 1, math.huge
+	for i, cf in ipairs(activeMapPath) do
+		local d = (cf.Position - pos).Magnitude
+		if d < bestDist then
+			bestDist = d
+			bestIdx = i
+		end
+	end
+	return ((bestIdx - 1 + (offset or 0)) % #activeMapPath) + 1
+end
+
+local function isDoorPart(part)
+	if not part or not part:IsA("BasePart") then return false end
+	local n = part.Name:lower()
+	local pn = (part.Parent and part.Parent.Name:lower()) or ""
+	return n:find("door") ~= nil or n:find("gate") ~= nil or n:find("entry") ~= nil or pn:find("door") ~= nil
+end
+
+local function isClimbablePart(part)
+	if not part or not part:IsA("BasePart") then return false end
+	if isIgnoredModelPart(part) then return false end
+	if CollectionService:HasTag(part, "Climbable") or CollectionService:HasTag(part, "Pole") or CollectionService:HasTag(part, "Ladder") then
+		return true
+	end
+	local n = part.Name:lower()
+	return n:find("pole") or n:find("ladder") or n:find("climb") or n:find("truss")
+end
+
+local function refreshMapEntries()
+	local now = os.clock()
+	if now - lastEntryScanAt < 8 then return end
+	lastEntryScanAt = now
+	table.clear(cachedEntries)
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and obj.CanCollide and not isIgnoredModelPart(obj) then
+			local n = obj.Name:lower()
+			if n:find("door") or n:find("stair") or n:find("ramp") or n:find("hall") or n:find("entry") or n:find("gate") or isClimbablePart(obj) then
+				if obj.Size.Magnitude < 60 then
+					table.insert(cachedEntries, obj.Position)
+					if #cachedEntries >= 90 then break end
+				end
+			end
+		end
+	end
+end
+
+local function getToolByKind(kind)
+	for _, container in ipairs({ LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack") }) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") then
+					if kind == "gun" and isGunTool(item) then return item end
+					if kind == "knife" and isKnifeTool(item) then return item end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function equipTool(tool)
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if tool and hum and tool.Parent ~= char then
+		pcall(function() hum:EquipTool(tool) end)
+	end
+end
+
+local function hasClearance(origin, dir, dist, char)
+	autoPlayParams.FilterDescendantsInstances = { char, pathRenderFolder }
+	local hit = Workspace:Raycast(origin + Vector3.new(0, 0.5, 0), dir * dist, autoPlayParams)
+	if hit and isIgnoredModelPart(hit.Instance) then return false end
+	if hit and isDoorPart(hit.Instance) then return true end
+	return hit == nil or hit.Distance >= dist * 0.85
+end
+
+local function isSpotOpen(spot, char, minRadius)
+	local radius = minRadius or 6.0
+	for s = 0, 7 do
+		local ang = s * (math.pi * 0.25)
+		local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		if not hasClearance(spot, dir, radius, char) then
+			return false
+		end
+	end
+	return true
+end
+
+local function hasClearShotToTarget(myRoot, targetChar, targetPos)
+	if not myRoot or not targetChar or not targetPos then return false end
+	local origin = myRoot.Position
+	local direction = targetPos - origin
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { LocalPlayer.Character, pathRenderFolder }
+	rayParams.IgnoreWater = true
+
+	local result = Workspace:Raycast(origin, direction, rayParams)
+	if not result then return true end
+	return result.Instance:IsDescendantOf(targetChar)
+end
+
+local function findBestGunTarget(myRoot)
+	if not myRoot then return nil, math.huge end
+
+	if isZombieMode() and #roleTrackerState.zombieTargets > 0 then
+		local bestZombie, bestDist = nil, math.huge
+		for _, zp in ipairs(roleTrackerState.zombieTargets) do
+			if zp ~= LocalPlayer and isPlayerAlive(zp) then
+				local zRoot = zp.Character and zp.Character:FindFirstChild("HumanoidRootPart")
+				if zRoot then
+					local d = (zRoot.Position - myRoot.Position).Magnitude
+					if d < bestDist then
+						bestDist = d
+						bestZombie = zp
+					end
+				end
+			end
+		end
+		if bestZombie then
+			return bestZombie, bestDist
+		end
+	end
+
+	local mp = roleTrackerState.murderPlayer
+	if mp and mp ~= LocalPlayer and isPlayerAlive(mp) then
+		local mRoot = mp.Character and mp.Character:FindFirstChild("HumanoidRootPart")
+		if mRoot then
+			return mp, (mRoot.Position - myRoot.Position).Magnitude
+		end
+	end
+
+	return nil, math.huge
+end
+
+local function findNearbyFaceablePlayer(myRoot, maxDist, now)
+	local best, bestDist = nil, maxDist or 42
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) and not isPlayerZombie(p) and p ~= roleTrackerState.murderPlayer then
+			local cd = playerFaceCooldowns[p] or 0
+			if now >= cd then
+				local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					local d = (hrp.Position - myRoot.Position).Magnitude
+					if d <= bestDist then
+						bestDist = d
+						best = p
+					end
+				end
+			end
+		end
+	end
+	return best, bestDist
+end
+
+local function detectIncomingKnifeJuke(char, root, now)
+	if now < jukeUntil then
+		return true
+	end
+
+	for _, obj in ipairs(Workspace:GetChildren()) do
+		if obj:IsA("BasePart") or obj:IsA("Model") then
+			local n = obj.Name:lower()
+			if n:find("knife") or n:find("blade") or n:find("dagger") or n:find("thrown") then
+				local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+				if part and not part:IsDescendantOf(char) then
+					local vel = part.AssemblyLinearVelocity
+					if vel.Magnitude > 24 then
+						local toMe = root.Position - part.Position
+						local dist = toMe.Magnitude
+						if dist < 28 then
+							local dirVel = vel.Unit
+							local align = dirVel:Dot(toMe.Unit)
+							if align > 0.72 then
+								local side = Vector3.new(-dirVel.Z, 0, dirVel.X)
+								if side:Dot(smoothHeading) < 0 then
+									side = -side
+								end
+								jukeDir = side.Unit
+								jukeUntil = now + 0.45
+								if (now - lastJumpTick) > 0.6 then
+									lastJumpTick = now
+									local hum = char:FindFirstChildOfClass("Humanoid")
+									if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+								end
+								return true
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function stepPoleClimb(char, root, hum, moveDir, now)
+	if climbingPolePart and climbingPolePart.Parent and now < climbLockUntil then
+		if isIgnoredModelPart(climbingPolePart) then
+			climbingPolePart = nil
+			climbLockUntil = 0
+			return false
+		end
+		local topY = climbingPolePart.Position.Y + (climbingPolePart.Size.Y * 0.5) + 2.5
+		if root.Position.Y < topY then
+			local lockPos = Vector3.new(climbingPolePart.Position.X, root.Position.Y, climbingPolePart.Position.Z)
+			local toAxis = lockPos - root.Position
+			if toAxis.Magnitude > 0.35 then
+				hum:Move(Vector3.new(toAxis.X, 0, toAxis.Z).Unit, false)
+			end
+			root.AssemblyLinearVelocity = Vector3.new(0, 26, 0)
+			return true
+		else
+			climbingPolePart = nil
+			climbLockUntil = 0
+		end
+	end
+
+	autoPlayParams.FilterDescendantsInstances = { char, pathRenderFolder }
+	local hit = Workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), moveDir * 4.2, autoPlayParams)
+	if hit and isClimbablePart(hit.Instance) then
+		climbingPolePart = hit.Instance
+		climbLockUntil = now + 3.4
+		root.AssemblyLinearVelocity = Vector3.new(0, 26, 0)
+		return true
+	end
+
+	return false
+end
+
+local function findBestHideSpot(char, root, threatRoot)
+	autoPlayParams.FilterDescendantsInstances = { char, pathRenderFolder, threatRoot and threatRoot.Parent or nil }
+	local origin = root.Position
+	local bestPos = nil
+	local bestScore = -math.huge
+
+	for i = 1, 14 do
+		local angle = (i / 14) * math.pi * 2 + (math.random() - 0.5) * 0.3
+		local dist = math.random(22, 44)
+		local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+
+		local wallHit = Workspace:Raycast(origin + Vector3.new(0, 0.6, 0), dir * dist, autoPlayParams)
+		local candidate = wallHit and (wallHit.Position - dir * 5.0) or (origin + dir * dist)
+
+		local groundHit = Workspace:Raycast(candidate + Vector3.new(0, 8, 0), Vector3.new(0, -28, 0), autoPlayParams)
+		if groundHit and not isIgnoredModelPart(groundHit.Instance) then
+			local spot = groundHit.Position
+			local _, _, nearIgnoredDist = getIgnoredModelRepulsion(spot, 24)
+			if nearIgnoredDist > 16 then
+				local openSides = 0
+				for s = 0, 3 do
+					local sAngle = s * (math.pi * 0.5)
+					local sDir = Vector3.new(math.cos(sAngle), 0, math.sin(sAngle))
+					if hasClearance(spot, sDir, 6.5, char) then
+						openSides += 1
+					end
+				end
+
+				if openSides >= 3 then
+					local score = 0
+					if threatRoot then
+						local toThreat = threatRoot.Position - (spot + Vector3.new(0, 1.5, 0))
+						local distToThreat = toThreat.Magnitude
+						score += math.clamp(distToThreat, 0, 70) * 1.4
+						local losHit = Workspace:Raycast(spot + Vector3.new(0, 1.5, 0), toThreat, autoPlayParams)
+						if losHit then
+							score += 45
+						end
+					end
+					score += openSides * 10
+					if score > bestScore then
+						bestScore = score
+						bestPos = spot
+					end
+				end
+			end
+		end
+	end
+
+	return bestPos
+end
+
+local function pickSmartRoamWaypoint(char, root, excludePos)
+	refreshMapEntries()
+	autoPlayParams.FilterDescendantsInstances = { char, pathRenderFolder }
+	local origin = root.Position
+	local baseAngle = math.atan2(smoothHeading.Z, smoothHeading.X)
+	local bestCandidate = nil
+	local bestScore = -math.huge
+
+	for attempt = 1, 16 do
+		local offset = (attempt <= 4)
+			and ((math.random() - 0.5) * 0.7)
+			or ((attempt / 16) * math.pi * 2 - math.pi)
+		local angle = baseAngle + offset
+		local dist = math.random(24, 52)
+		local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+
+		local wallHit = Workspace:Raycast(origin + Vector3.new(0, 0.5, 0), dir * dist, autoPlayParams)
+		local reach = (wallHit and not isDoorPart(wallHit.Instance)) and math.max(0, wallHit.Distance - 6.0) or dist
+		if reach >= 12 then
+			local candidate = origin + dir * reach
+			local groundHit = Workspace:Raycast(candidate + Vector3.new(0, 8, 0), Vector3.new(0, -28, 0), autoPlayParams)
+			if groundHit and not isIgnoredModelPart(groundHit.Instance) then
+				local spot = groundHit.Position
+				local _, _, nearIgnored = getIgnoredModelRepulsion(spot, 24)
+				if nearIgnored > 16 and (not excludePos or (spot - excludePos).Magnitude > 14) then
+					local openBonus = isSpotOpen(spot, char, 6.0) and 40 or 0
+					local forwardBonus = dir:Dot(smoothHeading) * 12
+					local score = reach + openBonus + forwardBonus
+					if score > bestScore then
+						bestScore = score
+						bestCandidate = spot
+					end
+				end
+			end
+		end
+	end
+
+	return bestCandidate
+end
+
+local function tryRebuildPath(origin, goal, force)
+	local now = os.clock()
+	if not force and (now - lastPathComputeAt) < 1.35 then return end
+	lastPathComputeAt = now
+
+	local path = PathfindingService:CreatePath({
+		AgentRadius = 2.8,
+		AgentHeight = 5.4,
+		AgentCanJump = false,
+		WaypointSpacing = 7,
+		Costs = {
+			Climb = 1.2,
+		},
+	})
+
+	local ok = pcall(function()
+		path:ComputeAsync(origin, goal)
+	end)
+	if ok and path.Status == Enum.PathStatus.Success then
+		currentWaypoints = path:GetWaypoints()
+		waypointIndex = 2
+	else
+		currentWaypoints = {}
+		waypointIndex = 1
+	end
+end
+
+-- Smooth curving obstacle & block-model avoidance (prevents wall hugging and jittering)
+local function computeObstacleAvoidanceDir(char, root, desiredDir)
+	autoPlayParams.FilterDescendantsInstances = { char, pathRenderFolder }
+	local origin = root.Position + Vector3.new(0, 0.5, 0)
+	local baseAngle = math.atan2(desiredDir.Z, desiredDir.X)
+
+	local repulsion = getIgnoredModelRepulsion(root.Position, 26)
+	local targetDir = desiredDir
+	if repulsion.Magnitude > 0.05 then
+		targetDir = (desiredDir * 0.4 + repulsion.Unit * 0.9).Unit
+	end
+
+	-- Fan of angles to find the widest open curve around walls / block models
+	local offsets = { 0, -0.32, 0.32, -0.65, 0.65, -1.0, 1.0, -1.35, 1.35, -1.75, 1.75, math.pi }
+	local bestDir = targetDir
+	local bestScore = -math.huge
+
+	for _, off in ipairs(offsets) do
+		local ang = baseAngle + off
+		local cand = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		local hit = Workspace:Raycast(origin, cand * 15.0, autoPlayParams)
+
+		local clearDist = 15.0
+		if hit then
+			if isIgnoredModelPart(hit.Instance) then
+				clearDist = -14.0
+			elseif not isDoorPart(hit.Instance) then
+				clearDist = hit.Distance
+				if clearDist < 5.5 then
+					clearDist = clearDist - 8.0
+				end
+			end
+		end
+
+		local alignTarget = cand:Dot(targetDir)
+		local continuity = cand:Dot(smoothHeading) -- prevents side-to-side jitter
+		local repAlign = repulsion.Magnitude > 0.05 and cand:Dot(repulsion.Unit) or 0
+		local score = clearDist * 2.4 + alignTarget * 5.0 + continuity * 2.8 + repAlign * 4.5
+
+		if score > bestScore then
+			bestScore = score
+			bestDir = cand
+		end
+	end
+
+	return bestDir
+end
+
+local function tryVaultSteppingStone(char, root, hum, moveDir, now)
+	if now < jumpSuppressUntil or (now - lastJumpTick) < 1.35 then return false end
+	autoPlayParams.FilterDescendantsInstances = { char, pathRenderFolder }
+
+	local footOrigin = root.Position - Vector3.new(0, 2.0, 0)
+	local chestOrigin = root.Position + Vector3.new(0, 0.6, 0)
+	local wallHit = Workspace:Raycast(chestOrigin, moveDir * 4.2, autoPlayParams)
+	if not wallHit or isDoorPart(wallHit.Instance) or isIgnoredModelPart(wallHit.Instance) then return false end
+
+	local right = Vector3.new(-moveDir.Z, 0, moveDir.X)
+	local offsets = {
+		moveDir * 3.0,
+		(moveDir * 0.85 - right * 0.55).Unit * 3.4,
+		(moveDir * 0.85 + right * 0.55).Unit * 3.4,
+	}
+
+	for _, off in ipairs(offsets) do
+		local probePos = footOrigin + off + Vector3.new(0, 3.2, 0)
+		local stepHit = Workspace:Raycast(probePos, Vector3.new(0, -4.5, 0), autoPlayParams)
+		if stepHit and not isIgnoredModelPart(stepHit.Instance) then
+			local stepHeight = stepHit.Position.Y - footOrigin.Y
+			if stepHeight > 1.2 and stepHeight < 4.2 then
+				local clearAbove = Workspace:Raycast(stepHit.Position + Vector3.new(0, 0.5, 0), Vector3.new(0, 5.5, 0), autoPlayParams)
+				if not clearAbove then
+					lastJumpTick = now
+					hum:ChangeState(Enum.HumanoidStateType.Jumping)
+					return true
+				end
+			end
+		end
+	end
+
+	return false
+end
+
+local function fireSingleGunShot(gun, targetChar, targetRoot)
+	local cf, size = targetChar:GetBoundingBox()
+	local aimPos = cf.Position + Vector3.new(0, size.Y * 0.15, 0) + ((targetRoot.AssemblyLinearVelocity or Vector3.zero) * 0.14)
+	pcall(function() gun:Activate() end)
+	if RevolverRemote and RevolverRemote:IsA("RemoteEvent") then
+		pcall(function() RevolverRemote:FireServer(gun, aimPos) end)
+	end
+	return aimPos
+end
+
+local function triggerGunFire(targetPlayer)
+	local now = os.clock()
+	if now - lastShotTick < 2.2 then return end
+	local gun = getToolByKind("gun")
+	if not gun then return end
+
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local targetChar = targetPlayer and targetPlayer.Character
+	local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+	if not myRoot or not targetRoot then return end
+
+	local cf, size = targetChar:GetBoundingBox()
+	local aimPos = cf.Position + Vector3.new(0, size.Y * 0.15, 0) + ((targetRoot.AssemblyLinearVelocity or Vector3.zero) * 0.14)
+	if not hasClearShotToTarget(myRoot, targetChar, aimPos) then return end
+
+	equipTool(gun)
+	lastShotTick = now
+	fireSingleGunShot(gun, targetChar, targetRoot)
+
+	task.defer(function()
+		if isPlayerAlive(targetPlayer) and gun.Parent == myChar and myRoot.Parent and targetRoot.Parent then
+			local followAim = targetRoot.Position + ((targetRoot.AssemblyLinearVelocity or Vector3.zero) * 0.12)
+			if hasClearShotToTarget(myRoot, targetChar, followAim) then
+				fireSingleGunShot(gun, targetChar, targetRoot)
+			end
+		end
+	end)
+end
+
+local function triggerKnifeAttack(targetPlayer)
+	local now = os.clock()
+	if now - lastThrowTick < 0.45 then return end
+	local knife = getToolByKind("knife")
+	if not knife then return end
+	equipTool(knife)
+
+	local targetRoot = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if not targetRoot then return end
+
+	lastThrowTick = now
+	pcall(function() knife:Activate() end)
+	if KnifeEvent and KnifeEvent:IsA("RemoteEvent") then
+		pcall(function() KnifeEvent:FireServer(knife, "Throw", targetRoot.Position) end)
+	end
+end
+
+local function isMurderEliminatingFast(now)
+	if not inRound or roundStartedAt <= 0 or roundInitialAliveCount <= 2 then
+		return false, false
+	end
+	local elapsed = math.clamp(now - roundStartedAt, 1, ROUND_DURATION_SECONDS)
+	local aliveNow = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		if isPlayerAlive(p) then
+			aliveNow += 1
+		end
+	end
+	local eliminated = math.max(0, roundInitialAliveCount - aliveNow)
+	local expectedByNow = (roundInitialAliveCount - 1) * (elapsed / ROUND_DURATION_SECONDS)
+
+	local fastKiller = (eliminated >= 3 and eliminated >= expectedByNow + 1.5) or (elapsed >= 25 and aliveNow <= math.max(3, math.floor(roundInitialAliveCount * 0.4)))
+	local passiveKiller = (elapsed >= 22 and eliminated == 0)
+	return fastKiller, passiveKiller
+end
+
+local function stepAutoPlay()
+	if not autoPlayEnabled then
+		roamGoalPos = nil
+		hideSpotPos = nil
+		currentWaypoints = {}
+		backOffUntil = 0
+		jukeUntil = 0
+		climbingPolePart = nil
+		faceTargetPlayer = nil
+		faceUntil = 0
+		updatePathVisual(nil, nil, false)
+		return
+	end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not root or not hum or hum.Health <= 0 then
+		updatePathVisual(nil, nil, false)
+		return
+	end
+
+	local now = os.clock()
+
+	if detectIncomingKnifeJuke(char, root, now) then
+		local steeredJuke = computeObstacleAvoidanceDir(char, root, jukeDir)
+		smoothHeading = smoothHeading:Lerp(steeredJuke, 0.35).Unit
+		hum:Move(smoothHeading, false)
+		return
+	end
+
+	local roleAttr = tostring(LocalPlayer:GetAttribute("Role") or (LocalPlayer.Team and LocalPlayer.Team.Name) or ""):lower()
+	local hasRed, hasBlue = checkInventoryForRole(LocalPlayer, char)
+	local isLocalMurder = roleAttr:find("killer") or roleAttr:find("murder") or roleAttr:find("freezer") or hasRed
+
+	local murderPlayer = roleTrackerState.murderPlayer
+	local sheriffPlayer = roleTrackerState.sheriffPlayer
+	local murderRoot = murderPlayer and isPlayerAlive(murderPlayer) and murderPlayer.Character and murderPlayer.Character:FindFirstChild("HumanoidRootPart") or nil
+	local sheriffRoot = sheriffPlayer and isPlayerAlive(sheriffPlayer) and sheriffPlayer.Character and sheriffPlayer.Character:FindFirstChild("HumanoidRootPart") or nil
+
+	if now < backOffUntil then
+		local steeredBack = computeObstacleAvoidanceDir(char, root, backOffDir)
+		smoothHeading = smoothHeading:Lerp(steeredBack, 0.18).Unit
+		hum:Move(smoothHeading, false)
+		return
+	end
+
+	-- Active 3-second facing pause when standing near a player
+	if faceTargetPlayer then
+		if not isPlayerAlive(faceTargetPlayer) or now >= faceUntil then
+			playerFaceCooldowns[faceTargetPlayer] = now + 10.0
+			faceTargetPlayer = nil
+			faceUntil = 0
+			roamGoalPos = pickSmartRoamWaypoint(char, root, root.Position)
+			roamGoalExpiresAt = now + math.random(4, 7)
+			currentWaypoints = {}
+		else
+			local tRoot = faceTargetPlayer.Character and faceTargetPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if tRoot then
+				hum:Move(Vector3.zero, false)
+				local flatLook = Vector3.new(tRoot.Position.X - root.Position.X, 0, tRoot.Position.Z - root.Position.Z)
+				if flatLook.Magnitude > 0.1 then
+					local desiredCF = CFrame.lookAt(root.Position, root.Position + flatLook.Unit)
+					root.CFrame = root.CFrame:Lerp(desiredCF, 0.18)
+				end
+				updatePathVisual(root.Position, tRoot.Position, true)
+				return
+			end
+		end
+	end
+
+	local targetPos = nil
+	local escapeDir = nil
+	local fastKiller, passiveKiller = isMurderEliminatingFast(now)
+	local approachingSocialPlayer = nil
+
+	if inRound then
+		if isLocalMurder then
+			local closestTarget, dist = findClosestAlivePlayer(root)
+			if closestTarget and closestTarget.Character then
+				local tRoot = closestTarget.Character:FindFirstChild("HumanoidRootPart")
+				if tRoot then
+					if sheriffRoot and (sheriffRoot.Position - root.Position).Magnitude < 12 then
+						targetPos = findBestHideSpot(char, root, sheriffRoot) or (root.Position + (root.Position - sheriffRoot.Position).Unit * 22)
+					else
+						targetPos = tRoot.Position
+					end
+					if dist <= 18 then
+						triggerKnifeAttack(closestTarget)
+					end
+				end
+			end
+		else
+			local dangerDist = murderRoot and (murderRoot.Position - root.Position).Magnitude or math.huge
+			local murderAimingAtUs = false
+			if murderRoot then
+				local toMe = (root.Position - murderRoot.Position)
+				if toMe.Magnitude < 46 then
+					local look = murderRoot.CFrame.LookVector
+					if look:Dot(toMe.Unit) > 0.78 then
+						murderAimingAtUs = true
+					end
+				end
+			end
+
+			local survivalMode = survivalModeForced or fastKiller or (murderRoot and (dangerDist < 36 or murderAimingAtUs))
+
+			if survivalMode then
+				if not hideSpotPos or now >= hideSpotExpiresAt or (root.Position - hideSpotPos).Magnitude < 4 then
+					hideSpotPos = findBestHideSpot(char, root, murderRoot)
+					hideSpotExpiresAt = now + (fastKiller and 7.5 or 4.5)
+				end
+				if murderRoot then
+					local away = Vector3.new(root.Position.X - murderRoot.Position.X, 0, root.Position.Z - murderRoot.Position.Z)
+					if away.Magnitude > 0.1 then
+						escapeDir = away.Unit
+					end
+				end
+				targetPos = hideSpotPos or (escapeDir and (root.Position + escapeDir * 24) or nil)
+			else
+				hideSpotPos = nil
+				local nearPlayer, nearDist = findNearbyFaceablePlayer(root, 45, now)
+				if nearPlayer then
+					local nRoot = nearPlayer.Character and nearPlayer.Character:FindFirstChild("HumanoidRootPart")
+					if nRoot then
+						if nearDist <= 8.5 then
+							-- Arrived near player: stop & face them for 3 seconds
+							faceTargetPlayer = nearPlayer
+							faceUntil = now + 3.0
+							hum:Move(Vector3.zero, false)
+							return
+						else
+							approachingSocialPlayer = nearPlayer
+							targetPos = nRoot.Position
+						end
+					end
+				else
+					local innocentTarget, innocentDist = findClosestInnocentPlayer(root)
+					if innocentTarget and (passiveKiller or innocentDist > 9) then
+						local iRoot = innocentTarget.Character and innocentTarget.Character:FindFirstChild("HumanoidRootPart")
+						if iRoot then
+							targetPos = iRoot.Position
+						end
+					end
+				end
+			end
+
+			if hasBlue then
+				local gunTarget, gunDist = findBestGunTarget(root)
+				if gunTarget and gunDist <= 75 then
+					triggerGunFire(gunTarget)
+				end
+			end
+		end
+	else
+		-- Lobby / between rounds: still approach nearby players & face for 3 seconds
+		local nearPlayer, nearDist = findNearbyFaceablePlayer(root, 45, now)
+		if nearPlayer then
+			local nRoot = nearPlayer.Character and nearPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if nRoot then
+				if nearDist <= 8.5 then
+					faceTargetPlayer = nearPlayer
+					faceUntil = now + 3.0
+					hum:Move(Vector3.zero, false)
+					return
+				else
+					approachingSocialPlayer = nearPlayer
+					targetPos = nRoot.Position
+				end
+			end
+		end
+	end
+
+	if not targetPos then
+		local mapPath = scanForRawMapPath(detectMapCandidateName(), false)
+		if mapPath and #mapPath > 0 then
+			mapPathIndex = math.clamp(mapPathIndex, 1, #mapPath)
+			local cf = mapPath[mapPathIndex]
+			if typeof(cf) == "CFrame" then
+				targetPos = cf.Position
+				if (targetPos - root.Position).Magnitude < 5.5 then
+					mapPathIndex += 1
+					if mapPathIndex > #mapPath then mapPathIndex = 1 end
+					targetPos = mapPath[mapPathIndex].Position
+				end
+			end
+		end
+	end
+
+	if not targetPos then
+		if not roamGoalPos or now >= roamGoalExpiresAt or (root.Position - roamGoalPos).Magnitude < 6.5 then
+			roamGoalPos = pickSmartRoamWaypoint(char, root, roamGoalPos)
+			roamGoalExpiresAt = now + math.random(4, 7)
+			currentWaypoints = {}
+		end
+		targetPos = roamGoalPos
+	end
+
+	if not targetPos then
+		hum:Move(Vector3.zero, false)
+		updatePathVisual(nil, nil, false)
+		return
+	end
+
+	local moveDest = targetPos
+	if (targetPos - root.Position).Magnitude > 18 then
+		tryRebuildPath(root.Position, targetPos, false)
+		local wp = currentWaypoints[waypointIndex]
+		if wp then
+			moveDest = wp.Position
+			if (wp.Position - root.Position).Magnitude < 5.5 then
+				waypointIndex += 1
+			end
+		end
+	end
+
+	updatePathVisual(root.Position, moveDest, true)
+
+	if not stuckCheckPos or (now - stuckCheckAt) > 0.85 then
+		if stuckCheckPos and (root.Position - stuckCheckPos).Magnitude < 1.2 and (now - lastGoalResetAt) > 0.9 then
+			lastGoalResetAt = now
+			currentWaypoints = {}
+			waypointIndex = 1
+			hideSpotPos = nil
+			climbingPolePart = nil
+			jumpSuppressUntil = now + 1.5
+
+			if approachingSocialPlayer then
+				playerFaceCooldowns[approachingSocialPlayer] = now + 6.0
+			end
+
+			local right = Vector3.new(-smoothHeading.Z, 0, smoothHeading.X)
+			local sideSign = (math.random() < 0.5) and -1 or 1
+			local retreatDir = (-smoothHeading * 0.65 + right * (sideSign * 0.75))
+			backOffDir = retreatDir.Magnitude > 0.1 and retreatDir.Unit or Vector3.new(1, 0, 0)
+			backOffUntil = now + 0.5
+
+			if #activeMapPath > 0 then
+				mapPathIndex = findNearestMapPathIndex(root.Position, 3)
+			end
+			roamGoalPos = pickSmartRoamWaypoint(char, root, roamGoalPos)
+			roamGoalExpiresAt = now + 5.5
+			tryRebuildPath(root.Position, roamGoalPos or targetPos, true)
+		end
+		stuckCheckPos = root.Position
+		stuckCheckAt = now
+	end
+
+	local delta = moveDest - root.Position
+	local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+	if flatDelta.Magnitude > 1.2 then
+		local desiredDir = flatDelta.Unit
+		if escapeDir then
+			desiredDir = (desiredDir * 0.55 + escapeDir * 0.45).Unit
+		end
+
+		local steered = computeObstacleAvoidanceDir(char, root, desiredDir)
+		-- Low lerp factor gives smooth curving instead of jitter
+		smoothHeading = smoothHeading:Lerp(steered, 0.14)
+		if smoothHeading.Magnitude > 0.01 then
+			smoothHeading = smoothHeading.Unit
+		end
+
+		if not stepPoleClimb(char, root, hum, smoothHeading, now) then
+			tryVaultSteppingStone(char, root, hum, smoothHeading, now)
+		end
+		hum:Move(smoothHeading, false)
+	end
+end
+
+RunService:BindToRenderStep("AlaVuelaAutoPlayMove", Enum.RenderPriority.Input.Value + 1, stepAutoPlay)
