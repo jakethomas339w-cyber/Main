@@ -714,9 +714,7 @@ local SHERIFF_STANDOFF_DISTANCE = 20.0
 local MIN_JUKE_DISTANCE = 9.0
 local LOBBY_FREEZE_RADIUS = 45.0
 
--- No-lobby-teleport fix: grace period after round start + no forced teleport back to lobby
-local NO_LOBBY_TELEPORT = true
-local ROUND_SPAWN_GRACE = 6.0
+-- No-player-left-nearby -> hold still -> teleport back to lobby
 local NO_PLAYER_RADIUS = 110.0
 local NO_PLAYER_HOLD_TIME = 2.2
 local noPlayersSince = nil
@@ -724,12 +722,6 @@ local returningToLobby = false
 
 local sheriffAcquiredAt = nil
 local wasSheriffLastTick = false
-
--- Aim-steady state: no jumping while aiming/shooting killer
-local aimHoldUntil = 0
-local lastShotAt = 0
-local lastKnifeAt = 0
-local lastThrowAt = 0
 
 local function findClosestPathIndex(pos)
 	if #MapPath == 0 then return 1 end
@@ -794,7 +786,6 @@ local function setAutoPlayActive(active)
 		wasSheriffLastTick = false
 		noPlayersSince = nil
 		returningToLobby = false
-		aimHoldUntil = 0
 		roundStartedAt = os.clock()
 		local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 		if root then
@@ -888,7 +879,6 @@ trackConn(LocalPlayer.CharacterAdded:Connect(applyPlayerMods))
 
 trackConn(UserInputService.JumpRequest:Connect(function()
 	if not autoPlayActive then return end
-	if os.clock() < aimHoldUntil then return end
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -909,7 +899,7 @@ trackConn(Workspace.DescendantAdded:Connect(silenceSound))
 trackConn(SoundService.DescendantAdded:Connect(silenceSound))
 
 --------------------------------------------------------------------------------
--- 4. Round / Lobby Event Detection & Lobby Teleport (Disabled)
+-- 4. Round / Lobby Event Detection & Lobby Teleport
 --------------------------------------------------------------------------------
 local cachedLobbyPos = nil
 local lastLobbyScanAt = 0
@@ -940,16 +930,20 @@ local function findLobbyAnchorPos()
 end
 
 local function isNearLobby(rootPos)
-	if NO_LOBBY_TELEPORT then return false end
 	if not rootPos then return false end
 	local lobbyPos = findLobbyAnchorPos()
 	if not lobbyPos then return false end
 	return (rootPos - lobbyPos).Magnitude <= LOBBY_FREEZE_RADIUS
 end
 
-local function teleportBackToLobby(_char, _root)
-	if NO_LOBBY_TELEPORT then
-		return false
+local function teleportBackToLobby(char, root)
+	if not char or not root then return false end
+	local lobbyPos = findLobbyAnchorPos()
+	if lobbyPos then
+		local cf = CFrame.new(lobbyPos)
+		pcall(function() char:PivotTo(cf) end)
+		root.CFrame = cf
+		return true
 	end
 	return false
 end
@@ -974,7 +968,6 @@ if GameEvent and GameEvent:IsA("RemoteEvent") then
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
-			aimHoldUntil = 0
 			roundStartedAt = os.clock()
 			if type(data.PlayersInGame) == "table" then
 				for pName, role in pairs(data.PlayersInGame) do
@@ -995,7 +988,6 @@ if GameEvent and GameEvent:IsA("RemoteEvent") then
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
-			aimHoldUntil = 0
 			if not manualOverride then
 				setAutoPlayActive(false)
 			end
@@ -1012,7 +1004,7 @@ local lastDodgeJumpAt = 0
 local strafeSign = 1
 local lastStrafeFlipAt = 0
 
-local function triggerPreciseDodge(origin, dir, char, root, radius, duration, allowJump)
+local function triggerPreciseDodge(origin, dir, char, root, radius, duration)
 	if not autoPlayActive or not root then return end
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	if flatDir.Magnitude < 0.01 then
@@ -1032,12 +1024,10 @@ local function triggerPreciseDodge(origin, dir, char, root, radius, duration, al
 	dodgeDir = (right * sideSign).Unit
 	dodgeUntil = math.max(dodgeUntil, os.clock() + (duration or 0.55))
 
-	if allowJump ~= false and os.clock() >= aimHoldUntil then
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hum and (os.clock() - lastDodgeJumpAt) > 0.35 then
-			lastDodgeJumpAt = os.clock()
-			hum:ChangeState(Enum.HumanoidStateType.Jumping)
-		end
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and (os.clock() - lastDodgeJumpAt) > 0.35 then
+		lastDodgeJumpAt = os.clock()
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
 	end
 end
 
@@ -1055,7 +1045,7 @@ local function applyInnocentStrafeJump(char, root, hum, threatRoot, now)
 	dodgeDir = side.Unit
 	dodgeUntil = math.max(dodgeUntil, now + 0.36)
 
-	if now >= aimHoldUntil and (now - lastDodgeJumpAt) > 0.30 then
+	if (now - lastDodgeJumpAt) > 0.30 then
 		lastDodgeJumpAt = now
 		hum:ChangeState(Enum.HumanoidStateType.Jumping)
 	end
@@ -1070,7 +1060,7 @@ if KnifeEvent and KnifeEvent:IsA("RemoteEvent") then
 		local char = LocalPlayer.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if root then
-			triggerPreciseDodge(origin, dir, char, root, 13, 0.6, os.clock() >= aimHoldUntil)
+			triggerPreciseDodge(origin, dir, char, root, 13, 0.6)
 		end
 	end))
 end
@@ -1094,7 +1084,7 @@ if RevolverRemote and RevolverRemote:IsA("RemoteEvent") then
 		local dir = (typeof(hitPos) == "Vector3" and (hitPos - origin).Magnitude > 0.5)
 			and (hitPos - origin).Unit
 			or (root.Position - origin).Unit
-		triggerPreciseDodge(origin, dir, char, root, 17, 0.7, os.clock() >= aimHoldUntil)
+		triggerPreciseDodge(origin, dir, char, root, 17, 0.7)
 	end))
 end
 
@@ -1216,21 +1206,6 @@ local function equipTool(tool)
 	lastEquipAt = os.clock()
 	pcall(function() hum:EquipTool(tool) end)
 	return tool.Parent == char
-end
-
-local function unequipGun()
-	local char = LocalPlayer.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local backpack = LocalPlayer:FindFirstChild("Backpack")
-	if not char or not hum or not backpack then return end
-	for _, item in ipairs(char:GetChildren()) do
-		if item:IsA("Tool") and isGunTool(item) then
-			pcall(function() hum:UnequipTools() end)
-			if item.Parent == char then
-				pcall(function() item.Parent = backpack end)
-			end
-		end
-	end
 end
 
 local function getPlayerRole(player)
@@ -1664,60 +1639,33 @@ trackConn(Players.PlayerAdded:Connect(function(p)
 	if p ~= LocalPlayer then bindDeathWatcher(p) end
 end))
 
-local function canSheriffSeeKiller(myRoot, killerPlayer, now)
-	if not myRoot or not killerPlayer or not isPlayerAlive(killerPlayer) then
-		return false, nil
-	end
-	local tChar = killerPlayer.Character
-	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
-	if not tRoot then return false, nil end
-	local dist = (tRoot.Position - myRoot.Position).Magnitude
-	if dist > 98 then return false, nil end
-
-	local aimPos = computeInterceptAimPos(myRoot, killerPlayer, tRoot, 270, now)
-	local visible = hasClearShot(myRoot, tChar, aimPos) or hasClearShot(myRoot, tChar, tRoot.Position)
-	if not visible then return false, nil end
-	if isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos) or isPlayerInFrontOfKiller(killerPlayer, myRoot, tRoot.Position) then
-		return false, nil
-	end
-	return true, aimPos
-end
-
-local function faceTargetFlat(myRoot, targetPos)
-	local flat = Vector3.new(targetPos.X - myRoot.Position.X, 0, targetPos.Z - myRoot.Position.Z)
-	if flat.Magnitude > 0.25 then
-		local lookCF = CFrame.lookAt(myRoot.Position, myRoot.Position + flat.Unit)
-		local _, yaw, _ = lookCF:ToOrientation()
-		myRoot.CFrame = CFrame.new(myRoot.Position) * CFrame.Angles(0, yaw, 0)
-	end
-end
+local lastShotAt = 0
+local lastKnifeAt = 0
+local lastThrowAt = 0
 
 local function tryShootKiller(myRoot, killerPlayer)
 	local now = os.clock()
-	local visible, aimPos = canSheriffSeeKiller(myRoot, killerPlayer, now)
-	if not visible or not aimPos then
-		unequipGun()
-		return false
-	end
-
-	aimHoldUntil = math.max(aimHoldUntil, now + 0.55)
-	dodgeUntil = 0
-
-	if now - lastShotAt < 0.8 then
-		equipTool(getToolByKind("gun"))
-		return false
-	end
+	if now - lastShotAt < 0.8 then return false end
 	local gun = getToolByKind("gun")
 	if not gun then return false end
 	local tChar = killerPlayer and killerPlayer.Character
 	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
 	if not tRoot then return false end
 
+	local aimPos = computeInterceptAimPos(myRoot, killerPlayer, tRoot, 270, now)
+	if not hasClearShot(myRoot, tChar, aimPos) then
+		if not hasClearShot(myRoot, tChar, tRoot.Position) then return false end
+		aimPos = tRoot.Position
+	end
+
+	-- Do not shoot if any player is in front of killer POV or blocking shot corridor
+	if isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos) or isPlayerInFrontOfKiller(killerPlayer, myRoot, tRoot.Position) then
+		return false
+	end
+
 	equipTool(gun)
 	if gun.Parent ~= LocalPlayer.Character then return false end
-	faceTargetFlat(myRoot, aimPos)
 	lastShotAt = now
-	aimHoldUntil = now + 0.65
 	armNoShakeFor(killerPlayer)
 	pcall(function() gun:Activate() end)
 	if RevolverRemote and RevolverRemote:IsA("RemoteEvent") then
@@ -1895,7 +1843,7 @@ local function moveToAvoidWalls(char, root, hum, targetPos, now)
 		hum:MoveTo(root.Position)
 		return
 	end
-	if now < dodgeUntil and dodgeDir.Magnitude > 0.1 and now >= aimHoldUntil then
+	if now < dodgeUntil and dodgeDir.Magnitude > 0.1 then
 		hum:MoveTo(root.Position + dodgeDir * 9)
 		return
 	end
@@ -1903,7 +1851,7 @@ local function moveToAvoidWalls(char, root, hum, targetPos, now)
 	if not lastTripCheckPos or (now - lastTripCheckAt) > 0.45 then
 		if lastTripCheckPos and (root.Position - lastTripCheckPos).Magnitude < 1.35 and (targetPos - root.Position).Magnitude > 3.5 then
 			tripRetries += 1
-			if now >= aimHoldUntil and (now - lastJumpAt) > 0.35 then
+			if (now - lastJumpAt) > 0.35 then
 				lastJumpAt = now
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 			end
@@ -1947,7 +1895,7 @@ local function moveToAvoidWalls(char, root, hum, targetPos, now)
 		local wp = cachedWaypoints[waypointIdx]
 		if wp then
 			goalToUse = wp.Position
-			if wp.Action == Enum.PathWaypointAction.Jump and now >= aimHoldUntil and (now - lastJumpAt) > 0.45 then
+			if wp.Action == Enum.PathWaypointAction.Jump and (now - lastJumpAt) > 0.45 then
 				lastJumpAt = now
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 			end
@@ -1980,14 +1928,12 @@ task.spawn(function()
 		if not autoPlayActive then
 			RoleLabel.Text = "Idle"
 			gunStealerEnabled = false
-			unequipGun()
 			activeHideSpot = nil
 			innocentHideSpot = nil
 			sheriffAcquiredAt = nil
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
-			aimHoldUntil = 0
 			cachedWaypoints = {}
 			hum:MoveTo(root.Position)
 			continue
@@ -1995,23 +1941,31 @@ task.spawn(function()
 
 		if isNearLobby(root.Position) then
 			RoleLabel.Text = "Lobby Guard"
-			unequipGun()
 			noPlayersSince = nil
 			returningToLobby = false
-			aimHoldUntil = 0
 			cachedWaypoints = {}
 			hum:MoveTo(root.Position)
 			continue
 		end
 
-		-- No-lobby-teleport fix: hold still after round grace period without teleporting back to lobby
-		local roundAge = now - roundStartedAt
-		if roundAge > ROUND_SPAWN_GRACE and not hasNearbyAlivePlayer(root, NO_PLAYER_RADIUS) then
-			noPlayersSince = noPlayersSince or now
-			returningToLobby = false
+		-- No alive player left close to the bot -> hold still -> teleport back to lobby
+		if not hasNearbyAlivePlayer(root, NO_PLAYER_RADIUS) then
+			if not noPlayersSince then
+				noPlayersSince = now
+			end
+			local elapsed = now - noPlayersSince
 			hum:MoveTo(root.Position)
 			cachedWaypoints = {}
-			RoleLabel.Text = "Waiting for Targets..."
+
+			if elapsed < NO_PLAYER_HOLD_TIME then
+				RoleLabel.Text = string.format("No Targets (Hold %.1fs)", math.max(0, NO_PLAYER_HOLD_TIME - elapsed))
+			else
+				RoleLabel.Text = "Returning to Lobby..."
+				if not returningToLobby then
+					returningToLobby = true
+					teleportBackToLobby(char, root)
+				end
+			end
 			continue
 		else
 			noPlayersSince = nil
@@ -2056,11 +2010,11 @@ task.spawn(function()
 		local sheriffThreatening = sheriff and isSheriffAimingOrLungingAtMe(sheriff, root)
 		local killerThreatening = killer and killerRoot and (isKillerMovingOrAimingAtMe(killer, root) or killerDist < MIN_JUKE_DISTANCE)
 
-		if sheriffThreatening and sheriffRoot and now >= aimHoldUntil then
-			triggerPreciseDodge(sheriffRoot.Position, root.Position - sheriffRoot.Position, char, root, 20, 0.38, true)
+		if sheriffThreatening and sheriffRoot then
+			triggerPreciseDodge(sheriffRoot.Position, root.Position - sheriffRoot.Position, char, root, 20, 0.38)
 		end
 
-		if (sheriffThreatening or (sheriffHasGunOut and sheriffDist < 16)) and killerThreatening and now >= aimHoldUntil then
+		if (sheriffThreatening or (sheriffHasGunOut and sheriffDist < 16)) and killerThreatening then
 			local jukePos = pickPathJukeSpot(root, { killerRoot, sheriffRoot })
 			if jukePos then
 				moveToAvoidWalls(char, root, hum, jukePos, now)
@@ -2119,12 +2073,8 @@ task.spawn(function()
 		if localHasSheriffRole then
 			innocentHideSpot = nil
 			lastDroppedSheriffGunPos = nil
-
-			local killerVisible, killerAimPos = canSheriffSeeKiller(root, killer, now)
-			if killerVisible and killerAimPos then
+			if killer and killerDist <= 98 then
 				tryShootKiller(root, killer)
-			else
-				unequipGun()
 			end
 
 			if killerRoot then
@@ -2133,10 +2083,8 @@ task.spawn(function()
 				local dirToKiller = flatDist > 0.001 and flatOffset.Unit or Vector3.new(1, 0, 0)
 				local strafeVec = Vector3.new(-dirToKiller.Z, 0, dirToKiller.X) * (math.sin(now * 2.6) >= 0 and 1 or -1)
 
-				if killerVisible and killerAimPos then
-					faceTargetFlat(root, killerAimPos)
-					hum:MoveTo(root.Position)
-				elseif killer and isPlayerInFrontOfKiller(killer, root, killerRoot.Position) then
+				-- If anyone is in front of killer POV or blocking shot, move outside/to the side of killer POV
+				if killer and isPlayerInFrontOfKiller(killer, root, killerRoot.Position) then
 					local sidePos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE + 4)
 					moveToAvoidWalls(char, root, hum, sidePos, now)
 				elseif flatDist < SHERIFF_MIN_DISTANCE then
@@ -2249,18 +2197,20 @@ trackConn(RunService.Heartbeat:Connect(function()
 	if root then
 		if isNearLobby(root.Position) then
 			hum:MoveTo(root.Position)
-			unequipGun()
 			return
 		end
 
 		local isKiller, isSheriff, hasKnife, hasGun = getLocalRoleFlags()
 		if isSheriff or hasGun then
 			local killer = findKillerPlayer()
-			local killerVisible, killerAimPos = canSheriffSeeKiller(root, killer, os.clock())
-			if killerVisible and killerAimPos then
-				tryShootKiller(root, killer)
-			else
-				unequipGun()
+			local kRoot = killer and killer.Character and killer.Character:FindFirstChild("HumanoidRootPart")
+			if kRoot and (kRoot.Position - root.Position).Magnitude <= 98 then
+				if not isPlayerInFrontOfKiller(killer, root, kRoot.Position) then
+					tryShootKiller(root, killer)
+				else
+					local sidePos = computeSideOfKillerPOVPos(root, kRoot, SHERIFF_STANDOFF_DISTANCE + 4)
+					moveToAvoidWalls(char, root, hum, sidePos, os.clock())
+				end
 			end
 		elseif isKiller and hasKnife then
 			local target, dist = findBestKillTarget(root)
