@@ -1,0 +1,1203 @@
+-- AutoPlay Standalone Script (Beat It Compact UI + Slow Fade Animations + Toggle Glow + Smart AI)
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local PathfindingService = game:GetService("PathfindingService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local Events = ReplicatedStorage:WaitForChild("Events", 5)
+local KnifeEvent = Events and Events:FindFirstChild("Knife")
+local RevolverRemote = Events and Events:FindFirstChild("Revolver")
+
+local scriptAlive = true
+local connections = {}
+
+local function trackConn(conn)
+	connections[#connections + 1] = conn
+	return conn
+end
+
+--------------------------------------------------------------------------------
+-- 1. Decode Scanned Map Path, Hideout & Wall Camp CFrames
+--------------------------------------------------------------------------------
+local function decodeScannerString(encoded)
+	local out = {}
+	local px, py, pz, pya, i = 0, 0, 0, 0, 1
+	while true do
+		local s, e = encoded:find("[^;]+", i)
+		if not s then break end
+		i = e + 1
+		local dx = tonumber(encoded:sub(s, e))
+		s, e = encoded:find("[^;]+", i)
+		if not s then break end
+		i = e + 1
+		local dy = tonumber(encoded:sub(s, e))
+		s, e = encoded:find("[^;]+", i)
+		if not s then break end
+		i = e + 1
+		local dz = tonumber(encoded:sub(s, e))
+		s, e = encoded:find("[^;]+", i)
+		if not s then break end
+		i = e + 1
+		local da = tonumber(encoded:sub(s, e))
+		if dx and dy and dz and da then
+			px += dx
+			py += dy
+			pz += dz
+			pya += da
+			out[#out + 1] = CFrame.new(px / 10, py / 10, pz / 10) * CFrame.Angles(0, pya / 100, 0)
+		end
+	end
+	return out
+end
+
+local HIDE_SPOT_ENCODED = {
+	"2867;1081;20711;-295",
+	"3716;1105;20534;-156",
+	"3637;1136;19697;-3",
+	"3058;1080;19916;278",
+	"3252;1112;19999;-7",
+}
+
+local MapHideSpots = {}
+for _, enc in ipairs(HIDE_SPOT_ENCODED) do
+	local decoded = decodeScannerString(enc)
+	if decoded[1] then MapHideSpots[#MapHideSpots + 1] = decoded[1] end
+end
+
+--------------------------------------------------------------------------------
+-- 2. AutoPlay UI (Compact Dark + Gradients + Glow Pulse + Centered Notifs)
+--------------------------------------------------------------------------------
+local uiParent = (pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui")) or LocalPlayer:WaitForChild("PlayerGui")
+local oldGui = uiParent:FindFirstChild("AutoPlayGui")
+if oldGui then oldGui:Destroy() end
+
+local AutoPlayGui = Instance.new("ScreenGui")
+AutoPlayGui.Name = "AutoPlayGui"
+AutoPlayGui.ResetOnSpawn = false
+AutoPlayGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+AutoPlayGui.Parent = uiParent
+
+local PANEL_WIDTH = 204
+local PANEL_FULL_HEIGHT = 114
+local PANEL_MIN_HEIGHT = 34
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "AutoPlayPanel"
+MainFrame.Size = UDim2.new(0, PANEL_WIDTH, 0, PANEL_FULL_HEIGHT)
+MainFrame.Position = UDim2.new(0.5, -PANEL_WIDTH / 2, 0, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+MainFrame.BackgroundTransparency = 1
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.ZIndex = 2
+MainFrame.Parent = AutoPlayGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = Color3.fromRGB(130, 145, 220)
+panelStroke.Thickness = 1.25
+panelStroke.Transparency = 1
+panelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+panelStroke.Parent = MainFrame
+
+local panelGradient = Instance.new("UIGradient")
+panelGradient.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 38, 48)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(11, 11, 15)),
+}
+panelGradient.Rotation = 45
+panelGradient.Parent = MainFrame
+
+local TopBar = Instance.new("Frame")
+TopBar.Name = "TopBar"
+TopBar.Size = UDim2.new(1, 0, 0, PANEL_MIN_HEIGHT)
+TopBar.BackgroundTransparency = 1
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 3
+TopBar.Parent = MainFrame
+
+local TopBarDivider = Instance.new("Frame")
+TopBarDivider.Size = UDim2.new(1, -16, 0, 1)
+TopBarDivider.Position = UDim2.new(0, 8, 1, -1)
+TopBarDivider.BackgroundColor3 = Color3.fromRGB(180, 185, 210)
+TopBarDivider.BackgroundTransparency = 1
+TopBarDivider.BorderSizePixel = 0
+TopBarDivider.ZIndex = 3
+TopBarDivider.Parent = TopBar
+
+local ProfileImage = Instance.new("ImageLabel")
+ProfileImage.Name = "ProfileImage"
+ProfileImage.Size = UDim2.new(0, 18, 0, 18)
+ProfileImage.Position = UDim2.new(0, 8, 0.5, -9)
+ProfileImage.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+ProfileImage.BackgroundTransparency = 1
+ProfileImage.ImageTransparency = 1
+ProfileImage.BorderSizePixel = 0
+ProfileImage.ZIndex = 4
+ProfileImage.Parent = TopBar
+Instance.new("UICorner", ProfileImage).CornerRadius = UDim.new(1, 0)
+
+task.spawn(function()
+	local content, isLoaded = Players:GetUserThumbnailAsync(
+		LocalPlayer.UserId,
+		Enum.ThumbnailType.HeadShot,
+		Enum.ThumbnailSize.Size100x100
+	)
+	if isLoaded and scriptAlive then
+		ProfileImage.Image = content
+	end
+end)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "Title"
+TitleLabel.Size = UDim2.new(1, -80, 1, 0)
+TitleLabel.Position = UDim2.new(0, 32, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "AutoPlay"
+TitleLabel.TextColor3 = Color3.fromRGB(248, 250, 255)
+TitleLabel.TextTransparency = 1
+TitleLabel.TextSize = 12
+TitleLabel.Font = Enum.Font.Fondamento
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.ZIndex = 4
+TitleLabel.Parent = TopBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Name = "MinimizeBtn"
+MinimizeBtn.Size = UDim2.new(0, 18, 0, 18)
+MinimizeBtn.Position = UDim2.new(1, -44, 0.5, -9)
+MinimizeBtn.BackgroundColor3 = Color3.fromRGB(35, 36, 46)
+MinimizeBtn.BackgroundTransparency = 1
+MinimizeBtn.Text = "─"
+MinimizeBtn.TextColor3 = Color3.fromRGB(230, 232, 240)
+MinimizeBtn.TextTransparency = 1
+MinimizeBtn.Font = Enum.Font.Fondamento
+MinimizeBtn.TextSize = 11
+MinimizeBtn.BorderSizePixel = 0
+MinimizeBtn.AutoButtonColor = false
+MinimizeBtn.ZIndex = 5
+MinimizeBtn.Parent = TopBar
+Instance.new("UICorner", MinimizeBtn).CornerRadius = UDim.new(1, 0)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Name = "CloseBtn"
+CloseBtn.Size = UDim2.new(0, 18, 0, 18)
+CloseBtn.Position = UDim2.new(1, -22, 0.5, -9)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(35, 36, 46)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(230, 232, 240)
+CloseBtn.TextTransparency = 1
+CloseBtn.Font = Enum.Font.Fondamento
+CloseBtn.TextSize = 10
+CloseBtn.BorderSizePixel = 0
+CloseBtn.AutoButtonColor = false
+CloseBtn.ZIndex = 5
+CloseBtn.Parent = TopBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(1, 0)
+
+local BodyFrame = Instance.new("Frame")
+BodyFrame.Name = "BodyFrame"
+BodyFrame.Size = UDim2.new(1, -16, 1, -(PANEL_MIN_HEIGHT + 12))
+BodyFrame.Position = UDim2.new(0, 8, 0, PANEL_MIN_HEIGHT + 6)
+BodyFrame.BackgroundTransparency = 1
+BodyFrame.BorderSizePixel = 0
+BodyFrame.ZIndex = 3
+BodyFrame.Parent = MainFrame
+
+local RoleLabel = Instance.new("TextLabel")
+RoleLabel.Name = "RoleStatus"
+RoleLabel.Size = UDim2.new(1, 0, 0, 18)
+RoleLabel.Position = UDim2.new(0, 0, 0, 0)
+RoleLabel.BackgroundTransparency = 1
+RoleLabel.Text = "Idle"
+RoleLabel.TextColor3 = Color3.fromRGB(205, 210, 225)
+RoleLabel.TextTransparency = 1
+RoleLabel.TextSize = 12
+RoleLabel.Font = Enum.Font.Fondamento
+RoleLabel.TextXAlignment = Enum.TextXAlignment.Left
+RoleLabel.ZIndex = 5
+RoleLabel.Parent = BodyFrame
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "AutoPlayToggle"
+ToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+ToggleBtn.Position = UDim2.new(0, 0, 0, 22)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(28, 30, 40)
+ToggleBtn.BackgroundTransparency = 1
+ToggleBtn.TextColor3 = Color3.fromRGB(240, 242, 250)
+ToggleBtn.TextTransparency = 1
+ToggleBtn.Text = "AutoPlay Off"
+ToggleBtn.TextSize = 13
+ToggleBtn.Font = Enum.Font.Fondamento
+ToggleBtn.AutoButtonColor = false
+ToggleBtn.BorderSizePixel = 0
+ToggleBtn.ZIndex = 6
+ToggleBtn.Parent = BodyFrame
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 7)
+
+local toggleGradient = Instance.new("UIGradient")
+toggleGradient.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 62, 82)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 24, 32)),
+}
+toggleGradient.Rotation = 15
+toggleGradient.Parent = ToggleBtn
+
+local toggleGlowStroke = Instance.new("UIStroke")
+toggleGlowStroke.Name = "GlowStroke"
+toggleGlowStroke.Color = Color3.fromRGB(115, 215, 255)
+toggleGlowStroke.Thickness = 2
+toggleGlowStroke.Transparency = 1
+toggleGlowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+toggleGlowStroke.Parent = ToggleBtn
+
+-- Centered Notification Popup
+local NotifFrame = Instance.new("Frame")
+NotifFrame.Name = "ApprovalNotification"
+NotifFrame.Size = UDim2.new(0, 268, 0, 134)
+NotifFrame.Position = UDim2.new(0.5, -134, 0.5, -67)
+NotifFrame.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
+NotifFrame.BackgroundTransparency = 1
+NotifFrame.BorderSizePixel = 0
+NotifFrame.Visible = false
+NotifFrame.ZIndex = 20
+NotifFrame.Parent = AutoPlayGui
+Instance.new("UICorner", NotifFrame).CornerRadius = UDim.new(0, 10)
+
+local notifGradient = Instance.new("UIGradient")
+notifGradient.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 46, 58)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 12, 16)),
+}
+notifGradient.Rotation = 45
+notifGradient.Parent = NotifFrame
+
+local notifStroke = Instance.new("UIStroke")
+notifStroke.Color = Color3.fromRGB(150, 165, 235)
+notifStroke.Thickness = 1.25
+notifStroke.Transparency = 1
+notifStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+notifStroke.Parent = NotifFrame
+
+local NotifTitle = Instance.new("TextLabel")
+NotifTitle.Size = UDim2.new(1, -20, 0, 20)
+NotifTitle.Position = UDim2.new(0, 10, 0, 8)
+NotifTitle.BackgroundTransparency = 1
+NotifTitle.Text = "Enable AutoPlay?"
+NotifTitle.TextColor3 = Color3.fromRGB(250, 252, 255)
+NotifTitle.TextTransparency = 1
+NotifTitle.TextSize = 13
+NotifTitle.Font = Enum.Font.Fondamento
+NotifTitle.TextXAlignment = Enum.TextXAlignment.Left
+NotifTitle.ZIndex = 21
+NotifTitle.Parent = NotifFrame
+
+local NotifDesc = Instance.new("TextLabel")
+NotifDesc.Size = UDim2.new(1, -20, 0, 56)
+NotifDesc.Position = UDim2.new(0, 10, 0, 30)
+NotifDesc.BackgroundTransparency = 1
+NotifDesc.Text = "Role-only AutoPlay: Innocent safe-space + bot freeze + gun TP shoot, Sheriff standoff, Killer chase."
+NotifDesc.TextColor3 = Color3.fromRGB(210, 214, 226)
+NotifDesc.TextTransparency = 1
+NotifDesc.TextSize = 11
+NotifDesc.TextWrapped = true
+NotifDesc.TextYAlignment = Enum.TextYAlignment.Top
+NotifDesc.TextXAlignment = Enum.TextXAlignment.Left
+NotifDesc.Font = Enum.Font.Fondamento
+NotifDesc.ZIndex = 21
+NotifDesc.Parent = NotifFrame
+
+local RejectBtn = Instance.new("TextButton")
+RejectBtn.Name = "RejectBtn"
+RejectBtn.Size = UDim2.new(0.5, -14, 0, 30)
+RejectBtn.Position = UDim2.new(0, 10, 1, -38)
+RejectBtn.BackgroundColor3 = Color3.fromRGB(115, 62, 74)
+RejectBtn.BackgroundTransparency = 1
+RejectBtn.Text = "Reject"
+RejectBtn.TextColor3 = Color3.fromRGB(252, 246, 248)
+RejectBtn.TextTransparency = 1
+RejectBtn.TextSize = 12
+RejectBtn.Font = Enum.Font.Fondamento
+RejectBtn.AutoButtonColor = false
+RejectBtn.BorderSizePixel = 0
+RejectBtn.ZIndex = 22
+RejectBtn.Parent = NotifFrame
+Instance.new("UICorner", RejectBtn).CornerRadius = UDim.new(0, 7)
+
+local rejectStroke = Instance.new("UIStroke")
+rejectStroke.Color = Color3.fromRGB(235, 150, 168)
+rejectStroke.Thickness = 1
+rejectStroke.Transparency = 1
+rejectStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+rejectStroke.Parent = RejectBtn
+
+local rejectGrad = Instance.new("UIGradient")
+rejectGrad.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(165, 82, 98)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(82, 42, 54)),
+}
+rejectGrad.Parent = RejectBtn
+
+local ApproveBtn = Instance.new("TextButton")
+ApproveBtn.Name = "ApproveBtn"
+ApproveBtn.Size = UDim2.new(0.5, -14, 0, 30)
+ApproveBtn.Position = UDim2.new(0.5, 4, 1, -38)
+ApproveBtn.BackgroundColor3 = Color3.fromRGB(235, 242, 255)
+ApproveBtn.BackgroundTransparency = 1
+ApproveBtn.Text = "Approve"
+ApproveBtn.TextColor3 = Color3.fromRGB(16, 18, 24)
+ApproveBtn.TextTransparency = 1
+ApproveBtn.TextSize = 12
+ApproveBtn.Font = Enum.Font.Fondamento
+ApproveBtn.AutoButtonColor = false
+ApproveBtn.BorderSizePixel = 0
+ApproveBtn.ZIndex = 22
+ApproveBtn.Parent = NotifFrame
+Instance.new("UICorner", ApproveBtn).CornerRadius = UDim.new(0, 7)
+
+local approveGrad = Instance.new("UIGradient")
+approveGrad.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(165, 235, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 185, 245)),
+}
+approveGrad.Parent = ApproveBtn
+
+-- Close Confirmation Popup
+local CloseConfirmFrame = Instance.new("Frame")
+CloseConfirmFrame.Name = "CloseConfirmNotification"
+CloseConfirmFrame.Size = UDim2.new(0, 248, 0, 114)
+CloseConfirmFrame.Position = UDim2.new(0.5, -124, 0.5, -57)
+CloseConfirmFrame.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
+CloseConfirmFrame.BackgroundTransparency = 1
+CloseConfirmFrame.BorderSizePixel = 0
+CloseConfirmFrame.Visible = false
+CloseConfirmFrame.ZIndex = 30
+CloseConfirmFrame.Parent = AutoPlayGui
+Instance.new("UICorner", CloseConfirmFrame).CornerRadius = UDim.new(0, 10)
+
+local closeConfirmGrad = Instance.new("UIGradient")
+closeConfirmGrad.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 46, 58)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 12, 16)),
+}
+closeConfirmGrad.Rotation = 45
+closeConfirmGrad.Parent = CloseConfirmFrame
+
+local closeConfirmStroke = Instance.new("UIStroke")
+closeConfirmStroke.Color = Color3.fromRGB(150, 165, 235)
+closeConfirmStroke.Thickness = 1.25
+closeConfirmStroke.Transparency = 1
+closeConfirmStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+closeConfirmStroke.Parent = CloseConfirmFrame
+
+local CloseConfirmTitle = Instance.new("TextLabel")
+CloseConfirmTitle.Size = UDim2.new(1, -20, 0, 20)
+CloseConfirmTitle.Position = UDim2.new(0, 10, 0, 8)
+CloseConfirmTitle.BackgroundTransparency = 1
+CloseConfirmTitle.Text = "Are You Sure?"
+CloseConfirmTitle.TextColor3 = Color3.fromRGB(250, 252, 255)
+CloseConfirmTitle.TextTransparency = 1
+CloseConfirmTitle.TextSize = 13
+CloseConfirmTitle.Font = Enum.Font.Fondamento
+CloseConfirmTitle.TextXAlignment = Enum.TextXAlignment.Left
+CloseConfirmTitle.ZIndex = 31
+CloseConfirmTitle.Parent = CloseConfirmFrame
+
+local CloseConfirmDesc = Instance.new("TextLabel")
+CloseConfirmDesc.Size = UDim2.new(1, -20, 0, 38)
+CloseConfirmDesc.Position = UDim2.new(0, 10, 0, 30)
+CloseConfirmDesc.BackgroundTransparency = 1
+CloseConfirmDesc.Text = "Close AutoPlay and stop all active loops?"
+CloseConfirmDesc.TextColor3 = Color3.fromRGB(210, 214, 226)
+CloseConfirmDesc.TextTransparency = 1
+CloseConfirmDesc.TextSize = 11
+CloseConfirmDesc.TextWrapped = true
+CloseConfirmDesc.TextYAlignment = Enum.TextYAlignment.Top
+CloseConfirmDesc.TextXAlignment = Enum.TextXAlignment.Left
+CloseConfirmDesc.Font = Enum.Font.Fondamento
+CloseConfirmDesc.ZIndex = 31
+CloseConfirmDesc.Parent = CloseConfirmFrame
+
+local ConfirmNoBtn = Instance.new("TextButton")
+ConfirmNoBtn.Name = "NoBtn"
+ConfirmNoBtn.Size = UDim2.new(0.5, -14, 0, 30)
+ConfirmNoBtn.Position = UDim2.new(0, 10, 1, -38)
+ConfirmNoBtn.BackgroundColor3 = Color3.fromRGB(58, 62, 82)
+ConfirmNoBtn.BackgroundTransparency = 1
+ConfirmNoBtn.Text = "No"
+ConfirmNoBtn.TextColor3 = Color3.fromRGB(240, 242, 250)
+ConfirmNoBtn.TextTransparency = 1
+ConfirmNoBtn.TextSize = 12
+ConfirmNoBtn.Font = Enum.Font.Fondamento
+ConfirmNoBtn.AutoButtonColor = false
+ConfirmNoBtn.BorderSizePixel = 0
+ConfirmNoBtn.ZIndex = 32
+ConfirmNoBtn.Parent = CloseConfirmFrame
+Instance.new("UICorner", ConfirmNoBtn).CornerRadius = UDim.new(0, 7)
+
+local confirmNoStroke = Instance.new("UIStroke")
+confirmNoStroke.Color = Color3.fromRGB(145, 155, 195)
+confirmNoStroke.Thickness = 1
+confirmNoStroke.Transparency = 1
+confirmNoStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+confirmNoStroke.Parent = ConfirmNoBtn
+
+local ConfirmYesBtn = Instance.new("TextButton")
+ConfirmYesBtn.Name = "YesBtn"
+ConfirmYesBtn.Size = UDim2.new(0.5, -14, 0, 30)
+ConfirmYesBtn.Position = UDim2.new(0.5, 4, 1, -38)
+ConfirmYesBtn.BackgroundColor3 = Color3.fromRGB(165, 82, 98)
+ConfirmYesBtn.BackgroundTransparency = 1
+ConfirmYesBtn.Text = "Yes"
+ConfirmYesBtn.TextColor3 = Color3.fromRGB(255, 248, 250)
+ConfirmYesBtn.TextTransparency = 1
+ConfirmYesBtn.TextSize = 12
+ConfirmYesBtn.Font = Enum.Font.Fondamento
+ConfirmYesBtn.AutoButtonColor = false
+ConfirmYesBtn.BorderSizePixel = 0
+ConfirmYesBtn.ZIndex = 32
+ConfirmYesBtn.Parent = CloseConfirmFrame
+Instance.new("UICorner", ConfirmYesBtn).CornerRadius = UDim.new(0, 7)
+
+local confirmYesStroke = Instance.new("UIStroke")
+confirmYesStroke.Color = Color3.fromRGB(235, 150, 168)
+confirmYesStroke.Thickness = 1
+confirmYesStroke.Transparency = 1
+confirmYesStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+confirmYesStroke.Parent = ConfirmYesBtn
+
+local notifVisible = false
+local notifToken = 0
+
+local function setNotificationVisible(visible)
+	if not scriptAlive and visible then return end
+	notifVisible = visible
+	notifToken += 1
+	local myToken = notifToken
+
+	local dur = visible and 0.6 or 0.5
+	local info = TweenInfo.new(dur, Enum.EasingStyle.Sine, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+	local posInfo = TweenInfo.new(dur + 0.1, Enum.EasingStyle.Quint, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+
+	if visible then
+		NotifFrame.Visible = true
+		NotifFrame.Position = UDim2.new(0.5, -134, 0.5, -51)
+	end
+
+	TweenService:Create(NotifFrame, posInfo, {
+		Position = visible and UDim2.new(0.5, -134, 0.5, -67) or UDim2.new(0.5, -134, 0.5, -53),
+	}):Play()
+	TweenService:Create(NotifFrame, info, { BackgroundTransparency = visible and 0.14 or 1 }):Play()
+	TweenService:Create(notifStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
+	TweenService:Create(NotifTitle, info, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(NotifDesc, info, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(RejectBtn, info, { BackgroundTransparency = visible and 0.06 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(rejectStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
+	TweenService:Create(ApproveBtn, info, { BackgroundTransparency = visible and 0.08 or 1, TextTransparency = visible and 0 or 1 }):Play()
+
+	if not visible then
+		task.delay(dur + 0.14, function()
+			if notifToken == myToken and not notifVisible then
+				NotifFrame.Visible = false
+			end
+		end)
+	end
+end
+
+local closeConfirmVisible = false
+local closeConfirmToken = 0
+
+local function setCloseConfirmVisible(visible)
+	if not scriptAlive and visible then return end
+	closeConfirmVisible = visible
+	closeConfirmToken += 1
+	local myToken = closeConfirmToken
+
+	local dur = visible and 0.55 or 0.42
+	local info = TweenInfo.new(dur, Enum.EasingStyle.Sine, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+	local posInfo = TweenInfo.new(dur + 0.1, Enum.EasingStyle.Quint, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+
+	if visible then
+		CloseConfirmFrame.Visible = true
+		CloseConfirmFrame.Position = UDim2.new(0.5, -124, 0.5, -43)
+	end
+
+	TweenService:Create(CloseConfirmFrame, posInfo, {
+		Position = visible and UDim2.new(0.5, -124, 0.5, -57) or UDim2.new(0.5, -124, 0.5, -45),
+	}):Play()
+	TweenService:Create(CloseConfirmFrame, info, { BackgroundTransparency = visible and 0.12 or 1 }):Play()
+	TweenService:Create(closeConfirmStroke, info, { Transparency = visible and 0.4 or 1 }):Play()
+	TweenService:Create(CloseConfirmTitle, info, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(CloseConfirmDesc, info, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(ConfirmNoBtn, info, { BackgroundTransparency = visible and 0.12 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(confirmNoStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
+	TweenService:Create(ConfirmYesBtn, info, { BackgroundTransparency = visible and 0.08 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(confirmYesStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
+
+	if not visible then
+		task.delay(dur + 0.14, function()
+			if closeConfirmToken == myToken and not closeConfirmVisible then
+				CloseConfirmFrame.Visible = false
+			end
+		end)
+	end
+end
+
+-- Dragging
+local dragging = false
+local dragStart = Vector2.zero
+local startPos = MainFrame.Position
+
+trackConn(TopBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = MainFrame.Position
+	end
+end))
+
+trackConn(UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end))
+
+trackConn(TopBar.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end))
+
+-- Minimize
+local isMinimized = false
+MinimizeBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	isMinimized = not isMinimized
+	local targetHeight = isMinimized and PANEL_MIN_HEIGHT or PANEL_FULL_HEIGHT
+	local sizeTween = TweenInfo.new(0.58, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	local fadeTween = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+
+	if isMinimized then
+		MinimizeBtn.Text = "+"
+		TweenService:Create(RoleLabel, fadeTween, { TextTransparency = 1 }):Play()
+		TweenService:Create(ToggleBtn, fadeTween, { BackgroundTransparency = 1, TextTransparency = 1 }):Play()
+		TweenService:Create(toggleGlowStroke, fadeTween, { Transparency = 1 }):Play()
+		TweenService:Create(TopBarDivider, fadeTween, { BackgroundTransparency = 1 }):Play()
+		local t = TweenService:Create(MainFrame, sizeTween, { Size = UDim2.new(0, PANEL_WIDTH, 0, targetHeight) })
+		t:Play()
+		t.Completed:Connect(function()
+			if isMinimized then
+				BodyFrame.Visible = false
+				TopBarDivider.Visible = false
+			end
+		end)
+	else
+		MinimizeBtn.Text = "─"
+		BodyFrame.Visible = true
+		TopBarDivider.Visible = true
+		TweenService:Create(MainFrame, sizeTween, { Size = UDim2.new(0, PANEL_WIDTH, 0, targetHeight) }):Play()
+		TweenService:Create(RoleLabel, fadeTween, { TextTransparency = 0 }):Play()
+		TweenService:Create(ToggleBtn, fadeTween, { BackgroundTransparency = 0.12, TextTransparency = 0 }):Play()
+		TweenService:Create(TopBarDivider, fadeTween, { BackgroundTransparency = 0.72 }):Play()
+	end
+end)
+
+local uiVisible = false
+local fadeToken = 0
+
+local function setUIVisible(visible)
+	uiVisible = visible
+	fadeToken += 1
+	local myToken = fadeToken
+
+	local dur = visible and 0.78 or 0.62
+	local fadeInfo = TweenInfo.new(dur, Enum.EasingStyle.Sine, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+	local slideInfo = TweenInfo.new(dur + 0.14, Enum.EasingStyle.Quint, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+
+	local curPos = MainFrame.Position
+	local targetPos = visible
+		and UDim2.new(curPos.X.Scale, curPos.X.Offset, 0, 16)
+		or UDim2.new(curPos.X.Scale, curPos.X.Offset, 0, 0)
+
+	if visible then
+		MainFrame.Visible = true
+		BodyFrame.Visible = not isMinimized
+		TopBarDivider.Visible = not isMinimized
+	end
+
+	local bodyShow = visible and not isMinimized
+	TweenService:Create(MainFrame, slideInfo, { Position = targetPos }):Play()
+	TweenService:Create(MainFrame, fadeInfo, { BackgroundTransparency = visible and 0.28 or 1 }):Play()
+	TweenService:Create(panelStroke, fadeInfo, { Transparency = visible and 0.55 or 1 }):Play()
+	TweenService:Create(ProfileImage, fadeInfo, {
+		BackgroundTransparency = visible and 0.15 or 1,
+		ImageTransparency = visible and 0 or 1,
+	}):Play()
+	TweenService:Create(TitleLabel, fadeInfo, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(MinimizeBtn, fadeInfo, {
+		BackgroundTransparency = visible and 0.3 or 1,
+		TextTransparency = visible and 0 or 1,
+	}):Play()
+	TweenService:Create(CloseBtn, fadeInfo, {
+		BackgroundTransparency = visible and 0.3 or 1,
+		TextTransparency = visible and 0 or 1,
+	}):Play()
+	TweenService:Create(RoleLabel, fadeInfo, { TextTransparency = bodyShow and 0 or 1 }):Play()
+	TweenService:Create(ToggleBtn, fadeInfo, {
+		BackgroundTransparency = bodyShow and 0.12 or 1,
+		TextTransparency = bodyShow and 0 or 1,
+	}):Play()
+	TweenService:Create(TopBarDivider, fadeInfo, { BackgroundTransparency = bodyShow and 0.72 or 1 }):Play()
+
+	if not visible then
+		task.delay(dur + 0.18, function()
+			if fadeToken == myToken and not uiVisible then
+				MainFrame.Visible = false
+			end
+		end)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 3. State, Bot Freeze & Open Safe Space Config
+--------------------------------------------------------------------------------
+local autoPlayActive = false
+local gunStealerEnabled = false
+local lastDroppedSheriffGunPos = nil
+
+local SAFE_SPACE_OFFSET = Vector3.new(0, 950, 0) -- Open space far above/away from map
+local KILLER_TP_DISTANCE = 10.0 -- Teleport ~10 studs from killer once gun is obtained
+local SHERIFF_MIN_DISTANCE = 13.0
+local SHERIFF_STANDOFF_DISTANCE = 20.0
+
+local frozenBots = {} -- [Model] = { parts = { {part, oldAnchored} } }
+
+local function isBotModel(model)
+	if not model or not model:IsA("Model") then return false end
+	if Players:GetPlayerFromCharacter(model) ~= nil then return false end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local hrp = model:FindFirstChild("HumanoidRootPart")
+	return hum ~= nil and hrp ~= nil
+end
+
+local function setBotsFrozen(freeze)
+	if freeze then
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("Model") and isBotModel(obj) and not frozenBots[obj] then
+				local saved = {}
+				for _, part in ipairs(obj:GetDescendants()) do
+					if part:IsA("BasePart") then
+						saved[#saved + 1] = { part = part, anchored = part.Anchored }
+						part.Anchored = true
+						part.AssemblyLinearVelocity = Vector3.zero
+						part.AssemblyAngularVelocity = Vector3.zero
+					end
+				end
+				frozenBots[obj] = saved
+			end
+		end
+	else
+		for model, saved in pairs(frozenBots) do
+			if model and model.Parent then
+				for _, entry in ipairs(saved) do
+					if entry.part and entry.part.Parent then
+						entry.part.Anchored = entry.anchored
+					end
+				end
+			end
+			frozenBots[model] = nil
+		end
+	end
+end
+
+local glowPulseTween = nil
+local function setToggleGlow(active)
+	if glowPulseTween then
+		glowPulseTween:Cancel()
+		glowPulseTween = nil
+	end
+	if active then
+		toggleGlowStroke.Transparency = 0.85
+		glowPulseTween = TweenService:Create(
+			toggleGlowStroke,
+			TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Transparency = 0.08 }
+		)
+		glowPulseTween:Play()
+	else
+		TweenService:Create(toggleGlowStroke, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+			Transparency = 1,
+		}):Play()
+	end
+end
+
+local function updateToggleVisual(active)
+	local tweenInfo = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+	TweenService:Create(ToggleBtn, tweenInfo, {
+		BackgroundColor3 = active and Color3.fromRGB(70, 175, 245) or Color3.fromRGB(28, 30, 40),
+		BackgroundTransparency = active and 0.06 or 0.14,
+		TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(228, 232, 242),
+	}):Play()
+	toggleGradient.Color = active and ColorSequence.new{
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(115, 225, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(45, 110, 210)),
+	} or ColorSequence.new{
+		ColorSequenceKeypoint.new(0, ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 62, 82)).Value),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 24, 32)),
+	}
+	ToggleBtn.Text = active and "AutoPlay On" or "AutoPlay Off"
+	setToggleGlow(active)
+end
+
+local function setAutoPlayActive(active)
+	autoPlayActive = active
+	updateToggleVisual(active)
+	if not active then
+		gunStealerEnabled = false
+		setBotsFrozen(false)
+	end
+end
+
+local function exitScriptUI()
+	if not scriptAlive then return end
+	scriptAlive = false
+	setAutoPlayActive(false)
+	setNotificationVisible(false)
+	setCloseConfirmVisible(false)
+	setUIVisible(false)
+	for _, conn in ipairs(connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(connections)
+	task.delay(0.86, function()
+		if AutoPlayGui and AutoPlayGui.Parent then
+			AutoPlayGui:Destroy()
+		end
+	end)
+end
+
+CloseBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	setNotificationVisible(false)
+	setCloseConfirmVisible(true)
+end)
+
+ConfirmNoBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	setCloseConfirmVisible(false)
+end)
+
+ConfirmYesBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	exitScriptUI()
+end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	if autoPlayActive then
+		setAutoPlayActive(false)
+		setNotificationVisible(false)
+	else
+		setNotificationVisible(true)
+	end
+end)
+
+ApproveBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	setNotificationVisible(false)
+	setAutoPlayActive(true)
+end)
+
+RejectBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	setNotificationVisible(false)
+	setAutoPlayActive(false)
+end)
+
+setAutoPlayActive(false)
+setUIVisible(true)
+
+--------------------------------------------------------------------------------
+-- 4. Player Mods & Audio Silence
+--------------------------------------------------------------------------------
+local TARGET_WALKSPEED = 16.4
+
+local function applyPlayerMods(char)
+	local hum = char:WaitForChild("Humanoid", 5)
+	if hum then
+		hum.WalkSpeed = TARGET_WALKSPEED
+		trackConn(hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+			if autoPlayActive and math.abs(hum.WalkSpeed - TARGET_WALKSPEED) > 0.01 then
+				hum.WalkSpeed = TARGET_WALKSPEED
+			end
+		end))
+	end
+end
+
+if LocalPlayer.Character then applyPlayerMods(LocalPlayer.Character) end
+trackConn(LocalPlayer.CharacterAdded:Connect(applyPlayerMods))
+
+local function silenceSound(sound)
+	if sound:IsA("Sound") then
+		sound.Volume = 0
+		sound.SoundId = ""
+		pcall(function() sound:Stop() end)
+	end
+end
+for _, obj in ipairs(Workspace:GetDescendants()) do silenceSound(obj) end
+for _, obj in ipairs(SoundService:GetDescendants()) do silenceSound(obj) end
+trackConn(Workspace.DescendantAdded:Connect(silenceSound))
+trackConn(SoundService.DescendantAdded:Connect(silenceSound))
+
+--------------------------------------------------------------------------------
+-- 5. Role-Only Helpers (Killer / Sheriff / Innocent)
+--------------------------------------------------------------------------------
+local function isPlayerAlive(player)
+	local char = player and player.Character
+	if not char or not char.Parent then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.Health > 0
+end
+
+local function isGunName(name)
+	local n = tostring(name or ""):lower()
+	return n:find("gun") or n:find("revolver") or n:find("pistol") or n:find("blaster")
+end
+
+local function isGunTool(tool)
+	return tool and tool:IsA("Tool") and isGunName(tool.Name)
+end
+
+local function isKnifeTool(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local n = tool.Name:lower()
+	return n:find("knife") or n:find("blade") or n:find("dagger") or n:find("killer")
+end
+
+local function getToolByKind(kind)
+	local containers = { LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack") }
+	for _, container in ipairs(containers) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") then
+					if kind == "gun" and isGunTool(item) then return item end
+					if kind == "knife" and isKnifeTool(item) then return item end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local lastEquipAt = 0
+local function equipTool(tool)
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not tool or not hum then return false end
+	if tool.Parent == char then return true end
+	if (os.clock() - lastEquipAt) < 0.08 then return false end
+	lastEquipAt = os.clock()
+	pcall(function() hum:EquipTool(tool) end)
+	return tool.Parent == char
+end
+
+local function getRole()
+	local hasKnife = getToolByKind("knife") ~= nil
+	local hasGun = getToolByKind("gun") ~= nil
+	if hasKnife and not hasGun then
+		return "killer"
+	elseif hasGun then
+		return "sheriff"
+	end
+	local attr = tostring(LocalPlayer:GetAttribute("Role") or (LocalPlayer.Team and LocalPlayer.Team.Name) or ""):lower()
+	if attr:find("killer") or attr:find("murder") then return "killer" end
+	if attr:find("sheriff") or attr:find("investigator") then return "sheriff" end
+	return "innocent"
+end
+
+local function findKillerPlayer()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) then
+			for _, container in ipairs({ p.Character, p:FindFirstChild("Backpack") }) do
+				if container then
+					for _, item in ipairs(container:GetChildren()) do
+						if isKnifeTool(item) then return p end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function findDroppedGun(myRoot)
+	local bestPart, bestPos, bestDist = nil, nil, math.huge
+	local function considerPart(part)
+		if not part or not part:IsA("BasePart") then return end
+		local d = (part.Position - myRoot.Position).Magnitude
+		if d < bestDist then
+			bestDist = d
+			bestPart = part
+			bestPos = part.Position
+		end
+	end
+	for _, obj in ipairs(Workspace:GetChildren()) do
+		local nameLower = obj.Name:lower()
+		if (obj:IsA("Tool") and isGunTool(obj)) or nameLower:find("gun") or nameLower:find("drop") or nameLower:find("revolver") then
+			local handle = obj:IsA("BasePart") and obj or obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart", true)
+			considerPart(handle)
+		end
+	end
+	if bestPart then
+		lastDroppedSheriffGunPos = bestPos
+		return bestPart, bestPos, bestDist
+	end
+	if lastDroppedSheriffGunPos then
+		return nil, lastDroppedSheriffGunPos, (lastDroppedSheriffGunPos - myRoot.Position).Magnitude
+	end
+	return nil, nil, math.huge
+end
+
+local lastTouchAt = 0
+local function tryFireTouchInterestOnGun(char, gunPart)
+	if not char or not gunPart or not gunPart.Parent then return false end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root or (os.clock() - lastTouchAt) < 0.12 then return false end
+	lastTouchAt = os.clock()
+	local fireTouch = (typeof(firetouchinterest) == "function" and firetouchinterest)
+		or (getgenv and typeof(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+	if not fireTouch then return false end
+	pcall(function()
+		fireTouch(root, gunPart, 0)
+		fireTouch(root, gunPart, 1)
+	end)
+	return true
+end
+
+local function hasClearShot(myRoot, targetChar, aimPos)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { LocalPlayer.Character }
+	local hit = Workspace:Raycast(myRoot.Position, aimPos - myRoot.Position, params)
+	if not hit then return true end
+	return hit.Instance:IsDescendantOf(targetChar)
+end
+
+local lastShotAt = 0
+local function tryShootKiller(myRoot, killerPlayer)
+	local now = os.clock()
+	if now - lastShotAt < 0.65 then return false end
+	local gun = getToolByKind("gun")
+	if not gun then return false end
+	local tChar = killerPlayer and killerPlayer.Character
+	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+	if not tRoot then return false end
+
+	equipTool(gun)
+	if gun.Parent ~= LocalPlayer.Character then return false end
+	lastShotAt = now
+	pcall(function() gun:Activate() end)
+	if RevolverRemote and RevolverRemote:IsA("RemoteEvent") then
+		pcall(function() RevolverRemote:FireServer(gun, tRoot.Position) end)
+	end
+	return true
+end
+
+local function findBestKillTarget(myRoot)
+	local best, bestDist = nil, math.huge
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) then
+			local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local d = (hrp.Position - myRoot.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					best = p
+				end
+			end
+		end
+	end
+	return best, bestDist
+end
+
+--------------------------------------------------------------------------------
+-- 6. Smooth Movement (No Wall Ping-Pong)
+--------------------------------------------------------------------------------
+local lastPathBuildAt = 0
+local cachedWaypoints = {}
+local waypointIdx = 1
+local lastTargetPos = nil
+
+local function smoothMoveTo(root, hum, targetPos, now)
+	if (targetPos - root.Position).Magnitude < 2.2 then
+		hum:MoveTo(root.Position)
+		return
+	end
+
+	local needRebuild = (now - lastPathBuildAt) > 1.25
+		or not lastTargetPos
+		or (lastTargetPos - targetPos).Magnitude > 14
+
+	if needRebuild and (targetPos - root.Position).Magnitude > 18 then
+		lastPathBuildAt = now
+		lastTargetPos = targetPos
+		local path = PathfindingService:CreatePath({
+			AgentRadius = 2.0,
+			AgentHeight = 5.0,
+			AgentCanJump = true,
+			WaypointSpacing = 8,
+		})
+		local ok = pcall(function() path:ComputeAsync(root.Position, targetPos) end)
+		if ok and path.Status == Enum.PathStatus.Success then
+			cachedWaypoints = path:GetWaypoints()
+			waypointIdx = 2
+		else
+			cachedWaypoints = {}
+			waypointIdx = 1
+		end
+	end
+
+	local wp = cachedWaypoints[waypointIdx]
+	if wp then
+		hum:MoveTo(wp.Position)
+		if (wp.Position - root.Position).Magnitude < 6 then
+			waypointIdx += 1
+		end
+	else
+		hum:MoveTo(targetPos)
+	end
+end
+
+local function teleportTo(char, root, cf)
+	pcall(function() char:PivotTo(cf) end)
+	root.CFrame = cf
+	root.AssemblyLinearVelocity = Vector3.zero
+end
+
+local function getOpenSafeSpacePos(root)
+	local base = (MapHideSpots[1] and MapHideSpots[1].Position) or root.Position
+	return Vector3.new(base.X, base.Y, base.Z) + SAFE_SPACE_OFFSET
+end
+
+local lastKillerTpAt = 0
+
+--------------------------------------------------------------------------------
+-- 7. Main Role Loop
+--------------------------------------------------------------------------------
+task.spawn(function()
+	while scriptAlive do
+		task.wait(0.08)
+		local char = LocalPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not root or not hum or hum.Health <= 0 then continue end
+
+		if not autoPlayActive then
+			RoleLabel.Text = "Idle"
+			gunStealerEnabled = false
+			setBotsFrozen(false)
+			continue
+		end
+
+		local now = os.clock()
+		local role = getRole()
+		local killer = findKillerPlayer()
+		local killerRoot = killer and killer.Character and killer.Character:FindFirstChild("HumanoidRootPart")
+		local killerDist = killerRoot and (killerRoot.Position - root.Position).Magnitude or math.huge
+
+		if role == "killer" then
+			RoleLabel.Text = "Role: Killer"
+			gunStealerEnabled = false
+			setBotsFrozen(false)
+
+			local target, dist = findBestKillTarget(root)
+			if target and target.Character then
+				local tRoot = target.Character:FindFirstChild("HumanoidRootPart")
+				if tRoot then
+					smoothMoveTo(root, hum, tRoot.Position, now)
+					local knife = getToolByKind("knife")
+					if knife and dist <= 12.5 then
+						equipTool(knife)
+						pcall(function() knife:Activate() end)
+						if KnifeEvent and KnifeEvent:IsA("RemoteEvent") then
+							pcall(function() KnifeEvent:FireServer(knife, "Default") end)
+						end
+					end
+				end
+			end
+
+		elseif role == "sheriff" then
+			RoleLabel.Text = "Role: Sheriff"
+			gunStealerEnabled = false
+			setBotsFrozen(false)
+
+			if killerRoot then
+				if killerDist <= 98 and hasClearShot(root, killer.Character, killerRoot.Position) then
+					tryShootKiller(root, killer)
+				end
+				local dir = (root.Position - killerRoot.Position)
+				local flat = Vector3.new(dir.X, 0, dir.Z)
+				flat = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(1, 0, 0)
+				local desiredDist = (killerDist < SHERIFF_MIN_DISTANCE) and SHERIFF_STANDOFF_DISTANCE or math.clamp(killerDist, SHERIFF_MIN_DISTANCE, SHERIFF_STANDOFF_DISTANCE + 8)
+				local targetPos = killerRoot.Position + flat * desiredDist
+				smoothMoveTo(root, hum, targetPos, now)
+			end
+
+		else
+			-- Innocent: Open space away from map + freeze bots -> once gun is obtained, TP ~10 studs from killer & shoot
+			gunStealerEnabled = true
+			local gun = getToolByKind("gun")
+
+			if gun then
+				RoleLabel.Text = "Innocent: Hunting Killer"
+				setBotsFrozen(false)
+				if killerRoot then
+					if killerDist > 16 and (now - lastKillerTpAt) > 0.6 then
+						lastKillerTpAt = now
+						local toMe = (root.Position - killerRoot.Position)
+						local flat = Vector3.new(toMe.X, 0, toMe.Z)
+						flat = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(0, 0, 1)
+						local tpPos = killerRoot.Position + flat * KILLER_TP_DISTANCE + Vector3.new(0, 1.5, 0)
+						teleportTo(char, root, CFrame.lookAt(tpPos, killerRoot.Position))
+					end
+					tryShootKiller(root, killer)
+				end
+			else
+				local gunPart, gunPos, gunDist = findDroppedGun(root)
+				if gunPart and gunDist <= 28 then
+					RoleLabel.Text = "Innocent: Grabbing Gun"
+					setBotsFrozen(false)
+					tryFireTouchInterestOnGun(char, gunPart)
+					if gunPos then
+						teleportTo(char, root, CFrame.new(gunPos + Vector3.new(0, 2, 0)))
+					end
+				else
+					RoleLabel.Text = "Innocent: Safe Space"
+					setBotsFrozen(true)
+					local safePos = getOpenSafeSpacePos(root)
+					if (root.Position - safePos).Magnitude > 12 then
+						teleportTo(char, root, CFrame.new(safePos))
+					end
+					hum:MoveTo(root.Position)
+				end
+			end
+		end
+	end
+end)
+
+trackConn(RunService.Heartbeat:Connect(function()
+	if not autoPlayActive then return end
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and math.abs(hum.WalkSpeed - TARGET_WALKSPEED) > 0.01 then
+		hum.WalkSpeed = TARGET_WALKSPEED
+	end
+end))
