@@ -1,4 +1,4 @@
--- AutoPlay Standalone Script (Beat It Compact UI + Slow Fade Animations + Toggle Glow + Smart AI + Bot POV)
+-- AutoPlay Standalone Script (Beat It Compact UI + Slow Fade Animations + Toggle Glow + Smart AI)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -60,8 +60,6 @@ end
 local MAP_PATH_ENCODED = "-23247;227;1098;-313;-1;0;17;0;0;0;43;0;5;0;43;0;6;0;40;0;6;0;43;616;-1;0;40;-14;-9;0;43;-34;-20;0;35;-18;-29;0;32;-31;-36;0;24;-15;-36;0;24;-19;-36;0;18;-8;-38;0;14;-5;-41;0;4;0;-42;0;-7;0;-36;0;-20;0;-29;0;-32;0;-26;0;-34;-3;-31;0;-31;0;-35;2;-19;0;-39;0;-13;0;-39;0;-9;0;-43;0;-6;0;-41;0;-4;0;-40;0;-4;0;-43;0;-4;0;-43;0;-3;0;-41;0;-4;0;-40;0;-4;0;-43;0;-5;11;-44;0;-1;78;-39;0;16;63;-24;0;33;-575;-7;-2;42;37;5;0;40;29;28;0;32;23;42;0;11;0;40;0;0;0;43;0;-3;0;38;0;2;0;-1;0;15;-135;-2;0;44;0;0;0;40;0;-1;0;44;0;0;0;43;0;1;0;41;0;-1;0;40;0;-1;0;41;0;0;0;43;0;0;0;41;0;2;0;43;0;0;0;44;0;1;0;35;66;17;0;1;88;43;0;-1;0;44;0;1;0;43;0;1;0;41;0;-1;0;43;0;-1;0;41;0;0;0;43;0;-1;0;41;0;0;0;40;0;0;2;42;0;-9;70;28;0;-32;45;12;0;-41;27;-2;12;-41;0;-3;20;-40;0;-8;21;-42;14;0;8;-16;12;-1;21;-43;0;-2;21;-41;0;-1;9;-43;0;-15;0;-5;145;-40;0;-4;0;-41;20;-2;0;-43;21;-3;0;-43;9;-2;0;-41;0;0;0;-43;0;1;0;-41;0;1;0;-43;0;1;0;-43;0;0;0;-41;0;0;0;-41;0;0;0;-40;0;1;0;-44;0;1;27;-42;0;9;42;-37;0;23;44;-26;0;34;22;-21;0;38;19;-9;0;42;-601;7;0;39;2;9;9;43;0;3;66;41;0;0;-26;5;-22;-1;0;16;26;-7;27;42;592;-6;2;43;0;2;0;43;0;6;0;40;0;3;0;41;0;2;0;40;0;1;0;43;0;2;0;39;-602;9;0;16;136;18;0;-3;6;41;-18;-2;0;34;-34;-1;0;41;0;-3;1;42;0;-2;0;42;0;-1;0;43;0;-1;0;43;0;-1;0;44;0;0;0;43;-1;2;0;41;1;2;1;14;0;-6;136;-1;5;-31;0;-1;-48;-35;-10;0;-163;-1;-248;8;8;-10;585;27;12;-31;0;38;-2;-1;0;20;0;36;0;6;0;43;0;5;2;41;0;7;38;42;0;8;28;42;0;6;-16;40;0;2;2;43;-48;-34;1;16;-112;-34;48;-20;0;-27;7;-30;0;-19;-127;-38;0;-4;-35;-39;0;-37;41;-8;0;-39;26;13;0;-34;31;18;125;-2;-46;41;28;11;0;40;0;31;-14;27;0;39;-132;18;0;25;-19;30;-4;10;-3;39;1;15;0;37;0;12;55;37;0;-38;5;17;0;-29;-61;16;0;41;73;-6;0;23;-48;-28;4;-26;-15;-16;-7;-25;66;34;-42;-18;-73;-24;-213;38;46;2;-224;21;46;33;479;30;-76;25;-573;-26;30;26;487;-42;36;-4;86;-31;-87;11;9;27;20;-28;0;-24;57;-14;-619;20;-78;-1;192;-21;30;-4;300;9;62;38;127;21;-68;37;0;14;-20;40;-41;-19;0;37;0;-24;72;35;0;-26;-29;31;-580;1;51;42;5;-17;12;36;575;-25;-112;-1;-575;25;4;22;1;-26;0;32;544;-37;41;16;-34;-21;45;36;-511;-7;-40;42;0;3;35;42;1;29;41;31;5;3;-89;34;611;-3;16;8;0;-11;12;38;-542;19;16;10;57;39;42;11;0;42;-91;4;0;41;-26;-10;0;37;0;-22;0;35;-2;-25;28;37;0;-19;79;38;0;-14;31;37;0;-20;5;37;0;-15;0;43;63;3;0;42;-12;-2;0;7;15;-30;0;-26;58;-33;0;-4;-82;-40;-49;32;62;-24;0;25;-3;-29;-110;13;-56;-7;-42;37;74;-16;0;41;-21;6;-73;27;0;31;562;25;0;34;-19;26;0;34;0;9;74;39;0;12;-55;41;-20;-4;-19;39;-48;-38;0;6;-28;-38;-42;-16;0;-37;54;21;0;-38;7;6;0;-39;-115;-2;0;-38;-2;10;-8;-32;0;-26;-94;-33;0;-23;0;-17;0;-38;29;-14;0;-37;24;-14;69;-40;0;-13;-23;-27;-73;-1;53;-2;0;-6;28;-21;0;-13;14;5;175;-37;64;21;0;-37;6;-13;0;-35;0;-24;0;-41;0;-8;36;-40;0;6;30;-35;0;18;23;-29;0;31;28;-10;0;41;-604;3;0;43;6;13;0;40;0;31;0;28;0;42;0;11;-4;40;0;12;599;14;0;-9;-254;35;0;-24;0;30;0;-30;0;18;0;-38;49;-7;0;-42;29;-19;0;-38;24;-31;0;-29;31;-41;0;-13;31;-42;0;3;27;-36;0;18;25;-29;0;31;25;-16;0;39;15;-4;0;40;2;7;0;39;0;14;-5;37;1;21;-106;38;-625;23;-98;32;4;25;0;35;-2;13;0;39;612;-4;23;40;-2;-5;58;43;1;5;-23;39;0;5;2;21;3;-13;0;12;-188;15;0;-8;45;0;0;-17;-4;-11;-13;-38;0;-12;-11;-15;0;6;4;15;-65;-16;19;28;23;-27;1;30;34;-41;0;10;0;-43;0;3;0;-42;0;1;1;-40;0;-1;0;-43;0;-1;0;-40;0;-1;0;-43;0;-1;0;-42;0;-1;0;-43;0;-1;0;-43;0;0;0;-42;0;-1;0;-43;0;-1;0;-42;0;8;2;-40;0;14;8;-39;0;0;-29;-42;0;6;20;-39;0;0;1;-42;0;-8;0;-40;0;-4;0;-41;0;-12;-93;-38;0;-13;-65;-39;0;-10;-2;-15;0;6;-165;-37;0;14;0;-33;0;26;0;13;0;38;0;21;0;37;0;29;0;30;0;42;0;0;0;40;0;-1;0;27;0;0;36;-1;0;17;287;-10;0;41;0;-31;0;22;0;-39;0;1;-83;-25;0;-34;-78;-20;0;-34;0;-15;0;-37;0;-12;0;-38;0;-9;0;-42;0;-2;0;-40;0;-3;0;-40;0;-2;0;-40;0;-2;0;-42;0;-2;0;-40;0;-1;0;-40;0;-1;0;-40;-8;2;0;-43;-45;18;0;-38;-55;36;0;-15;-37;40;0;2;-7;16;0;1;-28;16;0;3;-104;17;0;34;0;4;0;43;0;14;0;40;56;11;0;41;51;23;0;30;0;40;0;4;0;42;0;-4;-23;40;0;-5;-54;40;0;2;-28;39;0;6;-6;21;0;5;-3;18;0;2;617;39;0;9;0;32;0;27;0;15;0;25;0;-1;0;15;0;-1;0;40;0;-11;0;39;-133;-23;0;5;-27;25;0;-9;0;16;0;-36;0;-12;0;-39;0;-14;0;-37;0;-33;0;-24;-3;-43;0;-1;0;-42;0;1;0;-43;0;1;0;-40;0;-1;0;-42;0;-6;-42;-39;0;-9;-57;-38;0;-18;-27;-24;0;-33;-29;6;0;-39;0;-5;0;-26;151;-10;0;-12;4;-23;0;-33;0;-31;0;-25;0;-37;0;-20;-33;-40;0;-14;-119;-22;0;-30;0;-7;0;-39;0;-5;0;-42;0;3;0;-40;0;5;0;-39;-1;6;0;-43;0;9;0;-39;0;6;0;-42;0;5;0;-42;0;5;0;-43;0;2;0;-39;0;2;0;-40;-1;1;0;-43;0;0;0;-40;0;-1;0;-43;0;-5;0;-39;0;-8;0;-40;0;-7;0;-42;0;-3;0;-40;0;-3;0;-42;-1;2;0;-43;-29;13;0;-41;-47;10;0;-39;-36;25;0;-31;-42;-11;0;12;0;-19;0;35;0;0;0;41;0;0;0;-16;1;5;0;-39;0;30;0;-30;0;38;0;-18;0;40;0;3;47;42;0;7;38;40;0;-5;52;-18;0;3;26;-37;0;-11;0;16;0;3;0;38;0;-12;0;8;0;-23;0;-2;0;-15;0;-17;0;-38;54;-33;21;-22;0;-41;53;-12;0;-26;-13;-26;-71;-15;18;-37;0;-7;31;-41;0;12;33;-38;0;25;9;-31;0;22;-44;-36;0;2;0;-43;0;0;0;-40;0;-3;0;-43;-24;0;0;-42;-130;22;0;-36;-51;29;0;-31;-51;39;0;-10;-24;42;0;-6;0;36;0;21;0;20;62;34;0;5;31;19;-7;0;28;-2;-1;0;30;0;0;0;27;0;594;-15;-7;33;-95;-22;-1;37;-62;-28;0;28;-64;-42;0;-2;-15;-37;0;-15;-70;-28;38;-30;0;-1;34;-39;0;10;-99;-42;0;23;-144;-35;-101;24;1;-32;-16;18;0;-38;0;22;0;-36;-25;22;0;-34;0;30;0;-30;-14;41;0;-9;0;40;0;1;8;40;0;-4;0;40;0;-3;0;42;0;0;0;40;0;0;0;43;0;1;0;43;0;0;0;39;0;7;0;16;20;3;0;-1;30;0;0;0;30;0;0;-5;25;1;0;13;20;0;0;40;10;-1;0;42;2;8;3;37;2;14;0;37;2;18;0;36;64;17;0;38;-8;13;0;40;-1;15;39;43;0;11;94;40;0;1;2;38;0;-19;0;29;74;-31;0;31;-48;-25;23;27;-182;-32;71;3;-40;-41;18;-5;2;-39;0;-16;17;-38;0;-26;58;-33;0;-28;-28;-28;0;-32;40;-28;0;-37;32;-14;0;-43;39;-2;19;-39;-89;-1;65;-43;-69;-4;-5;-41;0;-4;-5;-42;0;-3;-7;-41;0;-2;0;-41;0;-1;0;-43;0;-1;0;-43;0;-3;0;-43;0;-5;0;-41;0;-13;35;-43;0;-9;43;-42;0;-4;28;-41;0;2;17;-40;-2;9;16;-31;0;28;3;-13;0;42;0;7;0;43;0;11;70;40;0;26;-41;30;0;35;-18;-18;0;36;64;-25;0;34;-75;-24;7;10;62;-40;-616;-15;1;-36;509;16;-61;-34;-234;24;88;16;-213;-37;-52;13;547;-43;2;-9;-3;-38;32;-10;-85;-21;-74;12;-519;36;60;-15;214;-10;38;-36;126;-36;-94;10;264;-15;61;37;0;-4;-12;43;12;26;-51;31;-539;40;84;0;68;41;-32;-5;460;0;-41;6;0;1;64;-39;-593;27;-66;-29;177;2;42;-37;123;-39;35;-14;125;-38;-87;-8;-1;-24;67;23;155;34;13;18;4;40;-78;-7;-511;13;76;-34;216;-34;-3;-18;-298;-39;-75;-1;486;26;82;-14;-276;38;-19;-10;-195;39;-60;10;87;4;88;28;476;-40;-25;12;-580;-40;-54;2;592;-35;66;17;-11;24;-73;31;17;42;7;9;-489;42;80;4;-65;-4;-53;29;155;-20;-11;38;102;-29;50;26;49;-33;-79;27;-27;-25;65;34;229;7;24;38;-251;33;-89;25;0;19;71;-26;0;-35;-23;-15;116;-43;-46;-4;34;-13;78;-28;-152;32;-11;11;-14;28;-65;-8;0;-3;0;-16;29"
 local JUKE_PATH_ENCODED = "2910;178;1291;-149;-5;17;13;-108;-12;56;39;22;5;-66;41;170;15;31;41;47;-15;32;33;-17;-39;-70;22;105;-27;77;-8;-50;25;-10;-32;-73;22;-42;-30;-20;36;71;-13;-42;41;-60;8;321;37;-11;-6;0;2;49;-42;-75;6;-75;-35;75;26;39;28;0;-22;32;34;22;1;-70;23;-412;-2;55;-42;186;1;27;-40;-33;15;-82;12;-204;-17;0;40;506;-29;75;29;-28;-37;-8;5;-44;-31;-67;-24;-390;-11;70;-39;0;-7;-24;-40;1;-25;-37;-34;-1;-9;67;-39;36;-13;-73;-34;210;-22;-3;31;199;22;75;34;-514;12;-8;41;43;35;-11;23;8;37;62;9;71;40;-68;-13;383;32;-50;22;-536;-17;87;38;535;-5;-44;31;-45;-36;-4;9;3;-26;31;-14;-198;-35;-70;19;0;37;70;9;7;17;-30;-25;-244;1;-40;-41;168;-8;82;-40;80;4;-20;-41;-248;35;-38;-23;0;-6;48;-30;-35;-39;-67;-1;35;-41;29;6;0;60;-35;96;515;37;1;-9;-413;-14;0;-22;227;7;0;24;200"
 local OBSTACLE_PATH_ENCODED = "2835;178;1491;12;15;0;4;-145;43;0;-9;6;32;0;-25;36;23;0;-34;33;12;0;-42;32;1;0;-43;24;-10;0;-40;31;-27;0;-33;40;-36;0;-26;26;-40;0;-18;22;-43;0;-7;25;-40;0;2;20;-42;0;12;27;-33;0;24;32;-21;0;35;40;-12;0;42;26;1;0;43;-595;14;0;42;27;23;0;37;24;29;0;29;22;35;0;26;15;34;0;22;3;26;0;35;-39;4;-1;43;-51;-16;0;37;576;-32;0;26;-43;-42;0;10;-47;-38;0;9;17;17;71;35;-448;42;1;-8;114;44;-72;-5;-12;38;0;-13;28;38;0;-22;11;43;0;4;-58;14;-2;33;-132;-38;77;13;495;-43;-16;0;-44;-41;-59;-6;0;-42;55;13;35;-43;27;5;-23;-42;-87;9;31;-7;80;41;112;2;24;25;-614;1;17;0;7;35;55;9;112;41;-52;1;36;43;1;-5;6;44;0;-1;-8;41;0;3;-6;35;84;-23;73;18;-28;-36;42;27;-164;-34;-23;23;-12;-38;21;10;0;-42;27;9;-3;-43;-4;16;0;-41;-9;12;0;-25;-6;3;75;-50;48;2;-3;-37;-56;42;-7;-2;-100;41;45;-16;29;35;-66;-21;41;-4;93;-40;87;9;-34;-41;-17;-34;49;-27;100;-28;10;-31;-32;-5;-117;-41;-45;-12;15;-41;26;-14;21;-37;-13;-14;-83;-41;13;-30;2;-32;40;-33;8;-23;14;-29;65;-29;-18;-22;-67;-37;-26;10;-6;-38;-97;42;42;-11;-81;41;47;-14;9;20;-92;-34;91;-26;75;-36;93;-37;-1;-17;59;-44;-71;0;30;-41;0;-4;-7;-36;3;-19;-40;-28;0;-33;-37;-18;0;-37;-28;-15;0;-40;-1;-13;0;-39;-10;-17;0;-37;18;-25;0;-35;18;-38;-3;-20;42;-35;0;-10;19;-36;0;-24;-34;-34;0;-22;15;-42;0;-12;12;-27;0;-30;-50;-19;87;-39;-24;-28;-7;-30;38;-42;84;-10;48;-43;-34;-10;-3;-27;-15;-30;-70;7;53;-39;-70;7;15;-6;-60;39;46;-6;-73;34;-42;27;-80;33;42;24;14;43;44;-8;70;41;-45;-16;19;41;0;-17;1;40;0;1;-45;35;0;21;-52;29;0;32;-20;39;0;19;41;41;0;-1;39;43;31;-7;10;33;44;22;-72;18;-81;36;-57;5;-217;41;-15;36;50;23;90;43;27;4;31;35;-84;14;-51;-17;72;36;482;-36;21;16;-68;-45;-89;1;-30;-42;69;10;22;-20;-32;36;92;-170;-35;857;-182;8;0;13;173;-4;84;40;7;-29;-34;32;-34;-3;-54;43;-553;2;2;43;-2;14;28;36;56;42;62;11;71;39;-69;12;-7;21;-20;38;-74;5;11;40;-35;1;11;43;-9;0;0;43;624;0;0;44;-626;4;0;41;9;7;0;43;6;25;0;34;57;38;0;21;29;26;-2;16;-2;36;0;15;43;38;0;-21;58;42;0;-13;-16;41;2;-4;-19;40;0;-4;6;35;0;-25;47;36;0;-25;-7;30;12;23;-122;25;87;36;-30;18;-45;39;-17;16;17;35;3;19;21;30;9;20;21;32;1;15;22;33;-19;-15;0;6;521;-44;9;0;-86;-40;0;-5;-11;-41;0;2;13;-44;0;3;5;-44;0;1;-8;-41;0;-2;-3;-43;0;0;3;-44;0;0;1;-35;-1;18;71;-34;-19;19;-39;-44;0;-1;-32;-41;0;0;-1;-41;0;-1;-1;-44;0;0;2;-41;0;1;1;-43;0;6;16;-43;0;4;-17;-39;0;-12;-27;-42;0;-2;34;-18;66;37;100;-30;-13;24;-66;-38;-26;-13;-67;-29;0;-2;19;-39;-10;-18;-44;-43;-17;-1;40;-9;0;-37;-133;-11;0;-41;1;12;-16;-35;-45;22;-21;-29;-38;25;-21;-27;-4;18;-20;-31;23;25;-22;-28;-23;21;-14;-32;11;27;-10;-29;-18;39;0;3;-103;30;0;29;-42;38;0;1;78;36;0;-21;31;42;0;-5;-34;42;0;11;-35;42;-2;13;2;44;0;1;26;27;2;-28;82;25;0;-36;6;26;0;-34;11;7;0;-43;43;-1;0;-41;14;0;0;-44;2;5;-17;-37;-20;18;-5;-39;-30;12;0;-41;26;-3;0;-43;30;4;0;-40;-26;30;86;-31;-63;29;-6;-27;12;2;87;-43;70;-4;-43;-43;-2;16;-124;-38;-34;-20;72;-32;106;-38;1;-19;30;-11;-4;-42;-78;-26;36;-33;48;-5;-78;-4;-22;30;67;25;-291;-25;19;32;488;-14;5;13;-47;-4;1;15;55;-2;61;-8;-156;-5;22;-17;-29;-23;-27;5;76;-24;79;-35;-88;-20;-60;-38;-5;-35;-169;-19;64;-37;3;-6;17;-38;48;-6;29;-30;-61;23;42;-14;87;-5;-71;-39;1;-19;-12;-43;-108;-7;19;-41;94;5;46;-21;-34;37;84;-35;-6;21;-73;-38;52;13;7;-9;-1;15;32;7;56;32;-543;-1;-74;12;6;36;71;17;77;-16;-11;23;442;-21;-59;-32;-148;-35;86;3;126;5;-40;14;19;0;-28;-6;-77;0;-16;-5;9;6;16;2;18;-9;62;-18;-94;26;-71;-4;-200;33;-11;28;-81;30;68;24;-16;28;-66;43;-37;20;-86;38;-15;-21;86;32;533;-23;9;36;16;-12;1;38;3;-7;-2;43;16;19;60;33;-543;41;27;10;83;41;-101;-5;18;41;-80;15;-35;30;1;-23;117;21;2;-34;5;35;-3;-19;-52;43;0;-3;-17;13;41;-37;101;-5;45;-44;44;-8;-77;-40;7;1;-5;-41;-22;3;0;-44;1;-9;0;-40;25;-5;0;-43;-14;7;0;-40;-26;20;0;-39;-30;29;0;-32;-30;39;0;-19;-34;43;0;-18;-3;15;0;-29;85;7;-1;-42;12;25;0;-34;-58;43;-3;-8;-63;43;0;1;-17;41;0;0;-1;41;0;0;0;41;0;0;-1;35;0;6;-17"
-local JUKE_PATH_ENCODED = "2910;178;1291;-149;-5;17;13;-108;-12;56;39;22;5;-66;41;170;15;31;41;47;-15;32;33;-17;-39;-70;22;105;-27;77;-8;-50;25;-10;-32;-73;22;-42;-30;-20;36;71;-13;-42;41;-60;8;321;37;-11;-6;0;2;49;-42;-75;6;-75;-35;75;26;39;28;0;-22;32;34;22;1;-70;23;-412;-2;55;-42;186;1;27;-40;-33;15;-82;12;-204;-17;0;40;506;-29;75;29;-28;-37;-8;5;-44;-31;-67;-24;-390;-11;70;-39;0;-7;-24;-40;1;-25;-37;-34;-1;-9;67;-39;36;-13;-73;-34;210;-22;-3;31;199;22;75;34;-514;12;-8;41;43;35;-11;23;8;37;62;9;71;40;-68;-13;383;32;-50;22;-536;-17;87;38;535;-5;-44;31;-45;-36;-4;9;3;-26;31;-14;-198;-35;-70;19;0;37;70;9;7;17;-30;-25;-244;1;-40;-41;168;-8;82;-40;80;4;-20;-41;-248;35;-38;-23;0;-6;48;-30;-35;-39;-67;-1;35;-41;29;6;0;60;-35;96;515;37;1;-9;-413;-14;0;-22;227;7;0;24;200"
-local OBSTACLE_PATH_ENCODED = "2835;178;1491;12;15;0;4;-145;43;0;-9;6;32;0;-25;36;23;0;-34;33;12;0;-42;32;1;0;-43;24;-10;0;-40;31;-27;0;-33;40;-36;0;-26;26;-40;0;-18;22;-43;0;-7;25;-40;0;2;20;-42;0;12;27;-33;0;24;32;-21;0;35;40;-12;0;42;26;1;0;43;-595;14;0;42;27;23;0;37;24;29;0;29;22;35;0;26;15;34;0;22;3;26;0;35;-39;4;-1;43;-51;-16;0;37;576;-32;0;26;-43;-42;0;10;-47;-38;0;9;17;17;71;35;-448;42;1;-8;114;44;-72;-5;-12;38;0;-13;28;38;0;-22;11;43;0;4;-58;14;-2;33;-132;-38;77;13;495;-43;-16;0;-44;-41;-59;-6;0;-42;55;13;35;-43;27;5;-23;-42;-87;9;31;-7;80;41;112;2;24;25;-614;1;17;0;7;35;55;9;112;41;-52;1;36;43;1;-5;6;44;0;-1;-8;41;0;3;-6;35;84;-23;73;18;-28;-36;42;27;-164;-34;-23;23;-12;-38;21;10;0;-42;27;9;-3;-43;-4;16;0;-41;-9;12;0;-25;-6;3;75;-50;48;2;-3;-37;-56;42;-7;-2;-100;41;45;-16;29;35;-66;-21;41;-4;93;-40;87;9;-34;-41;-17;-34;49;-27;100;-28;10;-31;-32;-5;-117;-41;-45;-12;15;-41;26;-14;21;-37;-13;-14;-83;-41;13;-30;2;-32;40;-33;8;-23;14;-29;65;-29;-18;-22;-67;-37;-26;10;-6;-38;-97;42;42;-11;-81;41;47;-14;9;20;-92;-34;91;-26;75;-36;93;-37;-1;-17;59;-44;-71;0;30;-41;0;-4;-7;-36;3;-19;-40;-28;0;-33;-37;-18;0;-37;-28;-15;0;-40;-1;-13;0;-39;-10;-17;0;-37;18;-25;0;-35;18;-38;-3;-20;42;-35;0;-10;19;-36;0;-24;-34;-34;0;-22;15;-42;0;-12;12;-27;0;-30;-50;-19;87;-39;-24;-28;-7;-30;38;-42;84;-10;48;-43;-34;-10;-3;-27;-15;-30;-70;7;53;-39;-70;7;15;-6;-60;39;46;-6;-73;34;-42;27;-80;33;42;24;14;43;44;-8;70;41;-45;-16;19;41;0;-17;1;40;0;1;-45;35;0;21;-52;29;0;32;-20;39;0;19;41;41;0;-1;39;43;31;-7;10;33;44;22;-72;18;-81;36;-57;5;-217;41;-15;36;50;23;90;43;27;4;31;35;-84;14;-51;-17;72;36;482;-36;21;16;-68;-45;-89;1;-30;-42;69;10;22;-20;-32;36;92;-170;-35;857;-182;8;0;13;173;-4;84;40;7;-29;-34;32;-34;-3;-54;43;-553;2;2;43;-2;14;28;36;56;42;62;11;71;39;-69;12;-7;21;-20;38;-74;5;11;40;-35;1;11;43;-9;0;0;43;624;0;0;44;-626;4;0;41;9;7;0;43;6;25;0;34;57;38;0;21;29;26;-2;16;-2;36;0;15;43;38;0;-21;58;42;0;-13;-16;41;2;-4;-19;40;0;-4;6;35;0;-25;47;36;0;-25;-7;30;12;23;-122;25;87;36;-30;18;-45;39;-17;16;17;35;3;19;21;30;9;20;21;32;1;15;22;33;-19;-15;0;6;521;-44;9;0;-86;-40;0;-5;-11;-41;0;2;13;-44;0;3;5;-44;0;1;-8;-41;0;-2;-3;-43;0;0;3;-44;0;0;1;-35;-1;18;71;-34;-19;19;-39;-44;0;-1;-32;-41;0;0;-1;-41;0;-1;-1;-44;0;0;2;-41;0;1;1;-43;0;6;16;-43;0;4;-17;-39;0;-12;-27;-42;0;-2;34;-18;66;37;100;-30;-13;24;-66;-38;-26;-13;-67;-29;0;-2;19;-39;-10;-18;-44;-43;-17;-1;40;-9;0;-37;-133;-11;0;-41;1;12;-16;-35;-45;22;-21;-29;-38;25;-21;-27;-4;18;-20;-31;23;25;-22;-28;-23;21;-14;-32;11;27;-10;-29;-18;39;0;3;-103;30;0;29;-42;38;0;1;78;36;0;-21;31;42;0;-5;-34;42;0;11;-35;42;-2;13;2;44;0;1;26;27;2;-28;82;25;0;-36;6;26;0;-34;11;7;0;-43;43;-1;0;-41;14;0;0;-44;2;5;-17;-37;-20;18;-5;-39;-30;12;0;-41;26;-3;0;-43;30;4;0;-40;-26;30;86;-31;-63;29;-6;-27;12;2;87;-43;70;-4;-43;-43;-2;16;-124;-38;-34;-20;72;-32;106;-38;1;-19;30;-11;-4;-42;-78;-26;36;-33;48;-5;-78;-4;-22;30;67;25;-291;-25;19;32;488;-14;5;13;-47;-4;1;15;55;-2;61;-8;-156;-5;22;-17;-29;-23;-27;5;76;-24;79;-35;-88;-20;-60;-38;-5;-35;-169;-19;64;-37;3;-6;17;-38;48;-6;29;-30;-61;23;42;-14;87;-5;-71;-39;1;-19;-12;-43;-108;-7;19;-41;94;5;46;-21;-34;37;84;-35;-6;21;-73;-38;52;13;7;-9;-1;15;32;7;56;32;-543;-1;-74;12;6;36;71;17;77;-16;-11;23;442;-21;-59;-32;-148;-35;86;3;126;5;-40;14;19;0;-28;-6;-77;0;-16;-5;9;6;16;2;18;-9;62;-18;-94;26;-71;-4;-200;33;-11;28;-81;30;68;24;-16;28;-66;43;-37;20;-86;38;-15;-21;86;32;533;-23;9;36;16;-12;1;38;3;-7;-2;43;16;19;60;33;-543;41;27;10;83;41;-101;-5;18;41;-80;15;-35;30;1;-23;117;21;2;-34;5;35;-3;-19;-52;43;0;-3;-17;13;41;-37;101;-5;45;-44;44;-8;-77;-40;7;1;-5;-41;-22;3;0;-44;1;-9;0;-40;25;-5;0;-43;-14;7;0;-40;-26;20;0;-39;-30;29;0;-32;-30;39;0;-19;-34;43;0;-18;-3;15;0;-29;85;7;-1;-42;12;25;0;-34;-58;43;-3;-8;-63;43;0;1;-17;41;0;0;-1;41;0;0;0;41;0;0;-1;35;0;6;-17"
 
 local HIDE_SPOT_ENCODED = {
 	"2867;1081;20711;-295",
@@ -112,7 +110,7 @@ AutoPlayGui.ResetOnSpawn = false
 AutoPlayGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 AutoPlayGui.Parent = uiParent
 
-local PANEL_WIDTH = 228
+local PANEL_WIDTH = 204
 local PANEL_FULL_HEIGHT = 114
 local PANEL_MIN_HEIGHT = 34
 
@@ -186,7 +184,7 @@ end)
 
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Name = "Title"
-TitleLabel.Size = UDim2.new(1, -108, 1, 0)
+TitleLabel.Size = UDim2.new(1, -80, 1, 0)
 TitleLabel.Position = UDim2.new(0, 32, 0, 0)
 TitleLabel.BackgroundTransparency = 1
 TitleLabel.Text = "AutoPlay"
@@ -197,23 +195,6 @@ TitleLabel.Font = Enum.Font.Fondamento
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.ZIndex = 4
 TitleLabel.Parent = TopBar
-
-local PovBtn = Instance.new("TextButton")
-PovBtn.Name = "PovBtn"
-PovBtn.Size = UDim2.new(0, 30, 0, 18)
-PovBtn.Position = UDim2.new(1, -78, 0.5, -9)
-PovBtn.BackgroundColor3 = Color3.fromRGB(35, 36, 46)
-PovBtn.BackgroundTransparency = 1
-PovBtn.Text = "POV"
-PovBtn.TextColor3 = Color3.fromRGB(210, 216, 232)
-PovBtn.TextTransparency = 1
-PovBtn.Font = Enum.Font.Fondamento
-PovBtn.TextSize = 9
-PovBtn.BorderSizePixel = 0
-PovBtn.AutoButtonColor = false
-PovBtn.ZIndex = 5
-PovBtn.Parent = TopBar
-Instance.new("UICorner", PovBtn).CornerRadius = UDim.new(1, 0)
 
 local MinimizeBtn = Instance.new("TextButton")
 MinimizeBtn.Name = "MinimizeBtn"
@@ -345,7 +326,6 @@ NotifTitle.TextSize = 13
 NotifTitle.Font = Enum.Font.Fondamento
 NotifTitle.TextXAlignment = Enum.TextXAlignment.Left
 NotifTitle.ZIndex = 21
-NotifFrame:GetChildren()
 NotifTitle.Parent = NotifFrame
 
 local NotifDesc = Instance.new("TextLabel")
@@ -614,7 +594,7 @@ trackConn(TopBar.InputBegan:Connect(function(input)
 end))
 
 trackConn(UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
 		local delta = input.Position - dragStart
 		MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 	end
@@ -693,10 +673,6 @@ local function setUIVisible(visible)
 		ImageTransparency = visible and 0 or 1,
 	}):Play()
 	TweenService:Create(TitleLabel, fadeInfo, { TextTransparency = visible and 0 or 1 }):Play()
-	TweenService:Create(PovBtn, fadeInfo, {
-		BackgroundTransparency = visible and 0.3 or 1,
-		TextTransparency = visible and 0 or 1,
-	}):Play()
 	TweenService:Create(MinimizeBtn, fadeInfo, {
 		BackgroundTransparency = visible and 0.3 or 1,
 		TextTransparency = visible and 0 or 1,
@@ -724,52 +700,11 @@ end
 local autoPlayActive = false
 local manualOverride = false
 local gunStealerEnabled = false
-local botPovEnabled = false
 local pathIndex = 1
 local roundRoles = {}
 local innocentHideSpot = nil
 local lastDroppedSheriffGunPos = nil
 local roundStartedAt = 0
-
-local function getBotCameraSubject()
-	local char = LocalPlayer.Character
-	if not char then return nil end
-	return char:FindFirstChildOfClass("Humanoid") or char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-end
-
-local function updatePovButtonVisual()
-	TweenService:Create(PovBtn, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-		BackgroundColor3 = botPovEnabled and Color3.fromRGB(70, 175, 245) or Color3.fromRGB(35, 36, 46),
-		TextColor3 = botPovEnabled and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(210, 216, 232),
-	}):Play()
-end
-
-local function syncBotPovCamera()
-	if not botPovEnabled then return end
-	local cam = Workspace.CurrentCamera
-	if not cam then return end
-	local subject = getBotCameraSubject()
-	if subject and cam.CameraSubject ~= subject then
-		cam.CameraSubject = subject
-	end
-	if cam.CameraType ~= Enum.CameraType.Custom then
-		cam.CameraType = Enum.CameraType.Custom
-	end
-end
-
-local function setBotPovEnabled(enabled)
-	botPovEnabled = enabled
-	updatePovButtonVisual()
-	if enabled then
-		syncBotPovCamera()
-	else
-		local cam = Workspace.CurrentCamera
-		local subject = getBotCameraSubject()
-		if cam and subject then
-			cam.CameraSubject = subject
-		end
-	end
-end
 
 local KILLER_START_DELAY = 6.0
 local KILLER_ALLOW_CAMP = false
@@ -787,6 +722,12 @@ local returningToLobby = false
 
 local sheriffAcquiredAt = nil
 local wasSheriffLastTick = false
+
+-- Aim-steady state: no jumping while aiming/shooting killer
+local aimHoldUntil = 0
+local lastShotAt = 0
+local lastKnifeAt = 0
+local lastThrowAt = 0
 
 local function findClosestPathIndex(pos)
 	if #MapPath == 0 then return 1 end
@@ -851,6 +792,7 @@ local function setAutoPlayActive(active)
 		wasSheriffLastTick = false
 		noPlayersSince = nil
 		returningToLobby = false
+		aimHoldUntil = 0
 		roundStartedAt = os.clock()
 		local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 		if root then
@@ -863,7 +805,6 @@ local function exitScriptUI()
 	if not scriptAlive then return end
 	scriptAlive = false
 	manualOverride = false
-	setBotPovEnabled(false)
 	setAutoPlayActive(false)
 	setNotificationVisible(false)
 	setCloseConfirmVisible(false)
@@ -878,11 +819,6 @@ local function exitScriptUI()
 		end
 	end)
 end
-
-PovBtn.MouseButton1Click:Connect(function()
-	if not scriptAlive then return end
-	setBotPovEnabled(not botPovEnabled)
-end)
 
 CloseBtn.MouseButton1Click:Connect(function()
 	if not scriptAlive then return end
@@ -928,16 +864,6 @@ end)
 setAutoPlayActive(false)
 setUIVisible(true)
 
-trackConn(RunService.RenderStepped:Connect(function()
-	if not scriptAlive then return end
-	syncBotPovCamera()
-end))
-
-trackConn(LocalPlayer.CharacterAdded:Connect(function()
-	if not scriptAlive then return end
-	task.defer(syncBotPovCamera)
-end))
-
 --------------------------------------------------------------------------------
 -- 3. Player Mods & Audio Silence
 --------------------------------------------------------------------------------
@@ -960,6 +886,7 @@ trackConn(LocalPlayer.CharacterAdded:Connect(applyPlayerMods))
 
 trackConn(UserInputService.JumpRequest:Connect(function()
 	if not autoPlayActive then return end
+	if os.clock() < aimHoldUntil then return end
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -1049,6 +976,7 @@ if GameEvent and GameEvent:IsA("RemoteEvent") then
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
+			aimHoldUntil = 0
 			roundStartedAt = os.clock()
 			if type(data.PlayersInGame) == "table" then
 				for pName, role in pairs(data.PlayersInGame) do
@@ -1069,6 +997,7 @@ if GameEvent and GameEvent:IsA("RemoteEvent") then
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
+			aimHoldUntil = 0
 			if not manualOverride then
 				setAutoPlayActive(false)
 			end
@@ -1085,7 +1014,7 @@ local lastDodgeJumpAt = 0
 local strafeSign = 1
 local lastStrafeFlipAt = 0
 
-local function triggerPreciseDodge(origin, dir, char, root, radius, duration)
+local function triggerPreciseDodge(origin, dir, char, root, radius, duration, allowJump)
 	if not autoPlayActive or not root then return end
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	if flatDir.Magnitude < 0.01 then
@@ -1105,10 +1034,12 @@ local function triggerPreciseDodge(origin, dir, char, root, radius, duration)
 	dodgeDir = (right * sideSign).Unit
 	dodgeUntil = math.max(dodgeUntil, os.clock() + (duration or 0.55))
 
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum and (os.clock() - lastDodgeJumpAt) > 0.35 then
-		lastDodgeJumpAt = os.clock()
-		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	if allowJump ~= false and os.clock() >= aimHoldUntil then
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum and (os.clock() - lastDodgeJumpAt) > 0.35 then
+			lastDodgeJumpAt = os.clock()
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
 	end
 end
 
@@ -1126,7 +1057,7 @@ local function applyInnocentStrafeJump(char, root, hum, threatRoot, now)
 	dodgeDir = side.Unit
 	dodgeUntil = math.max(dodgeUntil, now + 0.36)
 
-	if (now - lastDodgeJumpAt) > 0.30 then
+	if now >= aimHoldUntil and (now - lastDodgeJumpAt) > 0.30 then
 		lastDodgeJumpAt = now
 		hum:ChangeState(Enum.HumanoidStateType.Jumping)
 	end
@@ -1141,7 +1072,7 @@ if KnifeEvent and KnifeEvent:IsA("RemoteEvent") then
 		local char = LocalPlayer.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if root then
-			triggerPreciseDodge(origin, dir, char, root, 13, 0.6)
+			triggerPreciseDodge(origin, dir, char, root, 13, 0.6, os.clock() >= aimHoldUntil)
 		end
 	end))
 end
@@ -1165,7 +1096,7 @@ if RevolverRemote and RevolverRemote:IsA("RemoteEvent") then
 		local dir = (typeof(hitPos) == "Vector3" and (hitPos - origin).Magnitude > 0.5)
 			and (hitPos - origin).Unit
 			or (root.Position - origin).Unit
-		triggerPreciseDodge(origin, dir, char, root, 17, 0.7)
+		triggerPreciseDodge(origin, dir, char, root, 17, 0.7, os.clock() >= aimHoldUntil)
 	end))
 end
 
@@ -1287,6 +1218,21 @@ local function equipTool(tool)
 	lastEquipAt = os.clock()
 	pcall(function() hum:EquipTool(tool) end)
 	return tool.Parent == char
+end
+
+local function unequipGun()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	if not char or not hum or not backpack then return end
+	for _, item in ipairs(char:GetChildren()) do
+		if item:IsA("Tool") and isGunTool(item) then
+			pcall(function() hum:UnequipTools() end)
+			if item.Parent == char then
+				pcall(function() item.Parent = backpack end)
+			end
+		end
+	end
 end
 
 local function getPlayerRole(player)
@@ -1521,6 +1467,7 @@ local function isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos)
 			local pChar = p.Character
 			local hrp = pChar and (pChar:FindFirstChild("HumanoidRootPart") or pChar:FindFirstChild("UpperTorso") or pChar:FindFirstChild("Torso"))
 			if hrp then
+				-- 1. Killer POV cone check (anyone in front of killer within ~65 studs)
 				local toP = hrp.Position - kOrigin
 				local pDist = toP.Magnitude
 				if pDist > 0.5 and pDist <= 65 then
@@ -1539,6 +1486,7 @@ local function isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos)
 					end
 				end
 
+				-- 2. Shot corridor check (anyone between me and killer)
 				if hasCorridor then
 					local toBlocker = hrp.Position - shotOrigin
 					local proj = toBlocker:Dot(shotDir)
@@ -1718,32 +1666,60 @@ trackConn(Players.PlayerAdded:Connect(function(p)
 	if p ~= LocalPlayer then bindDeathWatcher(p) end
 end))
 
-local lastShotAt = 0
-local lastKnifeAt = 0
-local lastThrowAt = 0
+local function canSheriffSeeKiller(myRoot, killerPlayer, now)
+	if not myRoot or not killerPlayer or not isPlayerAlive(killerPlayer) then
+		return false, nil
+	end
+	local tChar = killerPlayer.Character
+	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+	if not tRoot then return false, nil end
+	local dist = (tRoot.Position - myRoot.Position).Magnitude
+	if dist > 98 then return false, nil end
+
+	local aimPos = computeInterceptAimPos(myRoot, killerPlayer, tRoot, 270, now)
+	local visible = hasClearShot(myRoot, tChar, aimPos) or hasClearShot(myRoot, tChar, tRoot.Position)
+	if not visible then return false, nil end
+	if isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos) or isPlayerInFrontOfKiller(killerPlayer, myRoot, tRoot.Position) then
+		return false, nil
+	end
+	return true, aimPos
+end
+
+local function faceTargetFlat(myRoot, targetPos)
+	local flat = Vector3.new(targetPos.X - myRoot.Position.X, 0, targetPos.Z - myRoot.Position.Z)
+	if flat.Magnitude > 0.25 then
+		local lookCF = CFrame.lookAt(myRoot.Position, myRoot.Position + flat.Unit)
+		local _, yaw, _ = lookCF:ToOrientation()
+		myRoot.CFrame = CFrame.new(myRoot.Position) * CFrame.Angles(0, yaw, 0)
+	end
+end
 
 local function tryShootKiller(myRoot, killerPlayer)
 	local now = os.clock()
-	if now - lastShotAt < 0.8 then return false end
+	local visible, aimPos = canSheriffSeeKiller(myRoot, killerPlayer, now)
+	if not visible or not aimPos then
+		unequipGun()
+		return false
+	end
+
+	aimHoldUntil = math.max(aimHoldUntil, now + 0.55)
+	dodgeUntil = 0
+
+	if now - lastShotAt < 0.8 then
+		equipTool(getToolByKind("gun"))
+		return false
+	end
 	local gun = getToolByKind("gun")
 	if not gun then return false end
 	local tChar = killerPlayer and killerPlayer.Character
 	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
 	if not tRoot then return false end
 
-	local aimPos = computeInterceptAimPos(myRoot, killerPlayer, tRoot, 270, now)
-	if not hasClearShot(myRoot, tChar, aimPos) then
-		if not hasClearShot(myRoot, tChar, tRoot.Position) then return false end
-		aimPos = tRoot.Position
-	end
-
-	if isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos) or isPlayerInFrontOfKiller(killerPlayer, myRoot, tRoot.Position) then
-		return false
-	end
-
 	equipTool(gun)
 	if gun.Parent ~= LocalPlayer.Character then return false end
+	faceTargetFlat(myRoot, aimPos)
 	lastShotAt = now
+	aimHoldUntil = now + 0.65
 	armNoShakeFor(killerPlayer)
 	pcall(function() gun:Activate() end)
 	if RevolverRemote and RevolverRemote:IsA("RemoteEvent") then
@@ -1921,7 +1897,7 @@ local function moveToAvoidWalls(char, root, hum, targetPos, now)
 		hum:MoveTo(root.Position)
 		return
 	end
-	if now < dodgeUntil and dodgeDir.Magnitude > 0.1 then
+	if now < dodgeUntil and dodgeDir.Magnitude > 0.1 and now >= aimHoldUntil then
 		hum:MoveTo(root.Position + dodgeDir * 9)
 		return
 	end
@@ -1929,7 +1905,7 @@ local function moveToAvoidWalls(char, root, hum, targetPos, now)
 	if not lastTripCheckPos or (now - lastTripCheckAt) > 0.45 then
 		if lastTripCheckPos and (root.Position - lastTripCheckPos).Magnitude < 1.35 and (targetPos - root.Position).Magnitude > 3.5 then
 			tripRetries += 1
-			if (now - lastJumpAt) > 0.35 then
+			if now >= aimHoldUntil and (now - lastJumpAt) > 0.35 then
 				lastJumpAt = now
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 			end
@@ -1973,7 +1949,7 @@ local function moveToAvoidWalls(char, root, hum, targetPos, now)
 		local wp = cachedWaypoints[waypointIdx]
 		if wp then
 			goalToUse = wp.Position
-			if wp.Action == Enum.PathWaypointAction.Jump and (now - lastJumpAt) > 0.45 then
+			if wp.Action == Enum.PathWaypointAction.Jump and now >= aimHoldUntil and (now - lastJumpAt) > 0.45 then
 				lastJumpAt = now
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 			end
@@ -2006,12 +1982,14 @@ task.spawn(function()
 		if not autoPlayActive then
 			RoleLabel.Text = "Idle"
 			gunStealerEnabled = false
+			unequipGun()
 			activeHideSpot = nil
 			innocentHideSpot = nil
 			sheriffAcquiredAt = nil
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
+			aimHoldUntil = 0
 			cachedWaypoints = {}
 			hum:MoveTo(root.Position)
 			continue
@@ -2019,13 +1997,16 @@ task.spawn(function()
 
 		if isNearLobby(root.Position) then
 			RoleLabel.Text = "Lobby Guard"
+			unequipGun()
 			noPlayersSince = nil
 			returningToLobby = false
+			aimHoldUntil = 0
 			cachedWaypoints = {}
 			hum:MoveTo(root.Position)
 			continue
 		end
 
+		-- No alive player left close to the bot -> hold still -> teleport back to lobby
 		if not hasNearbyAlivePlayer(root, NO_PLAYER_RADIUS) then
 			if not noPlayersSince then
 				noPlayersSince = now
@@ -2087,11 +2068,11 @@ task.spawn(function()
 		local sheriffThreatening = sheriff and isSheriffAimingOrLungingAtMe(sheriff, root)
 		local killerThreatening = killer and killerRoot and (isKillerMovingOrAimingAtMe(killer, root) or killerDist < MIN_JUKE_DISTANCE)
 
-		if sheriffThreatening and sheriffRoot then
-			triggerPreciseDodge(sheriffRoot.Position, root.Position - sheriffRoot.Position, char, root, 20, 0.38)
+		if sheriffThreatening and sheriffRoot and now >= aimHoldUntil then
+			triggerPreciseDodge(sheriffRoot.Position, root.Position - sheriffRoot.Position, char, root, 20, 0.38, true)
 		end
 
-		if (sheriffThreatening or (sheriffHasGunOut and sheriffDist < 16)) and killerThreatening then
+		if (sheriffThreatening or (sheriffHasGunOut and sheriffDist < 16)) and killerThreatening and now >= aimHoldUntil then
 			local jukePos = pickPathJukeSpot(root, { killerRoot, sheriffRoot })
 			if jukePos then
 				moveToAvoidWalls(char, root, hum, jukePos, now)
@@ -2150,8 +2131,12 @@ task.spawn(function()
 		if localHasSheriffRole then
 			innocentHideSpot = nil
 			lastDroppedSheriffGunPos = nil
-			if killer and killerDist <= 98 then
+
+			local killerVisible, killerAimPos = canSheriffSeeKiller(root, killer, now)
+			if killerVisible and killerAimPos then
 				tryShootKiller(root, killer)
+			else
+				unequipGun()
 			end
 
 			if killerRoot then
@@ -2160,7 +2145,10 @@ task.spawn(function()
 				local dirToKiller = flatDist > 0.001 and flatOffset.Unit or Vector3.new(1, 0, 0)
 				local strafeVec = Vector3.new(-dirToKiller.Z, 0, dirToKiller.X) * (math.sin(now * 2.6) >= 0 and 1 or -1)
 
-				if killer and isPlayerInFrontOfKiller(killer, root, killerRoot.Position) then
+				if killerVisible and killerAimPos then
+					faceTargetFlat(root, killerAimPos)
+					hum:MoveTo(root.Position)
+				elseif killer and isPlayerInFrontOfKiller(killer, root, killerRoot.Position) then
 					local sidePos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE + 4)
 					moveToAvoidWalls(char, root, hum, sidePos, now)
 				elseif flatDist < SHERIFF_MIN_DISTANCE then
@@ -2273,20 +2261,18 @@ trackConn(RunService.Heartbeat:Connect(function()
 	if root then
 		if isNearLobby(root.Position) then
 			hum:MoveTo(root.Position)
+			unequipGun()
 			return
 		end
 
 		local isKiller, isSheriff, hasKnife, hasGun = getLocalRoleFlags()
 		if isSheriff or hasGun then
 			local killer = findKillerPlayer()
-			local kRoot = killer and killer.Character and killer.Character:FindFirstChild("HumanoidRootPart")
-			if kRoot and (kRoot.Position - root.Position).Magnitude <= 98 then
-				if not isPlayerInFrontOfKiller(killer, root, kRoot.Position) then
-					tryShootKiller(root, killer)
-				else
-					local sidePos = computeSideOfKillerPOVPos(root, kRoot, SHERIFF_STANDOFF_DISTANCE + 4)
-					moveToAvoidWalls(char, root, hum, sidePos, os.clock())
-				end
+			local killerVisible, killerAimPos = canSheriffSeeKiller(root, killer, os.clock())
+			if killerVisible and killerAimPos then
+				tryShootKiller(root, killer)
+			else
+				unequipGun()
 			end
 		elseif isKiller and hasKnife then
 			local target, dist = findBestKillTarget(root)
