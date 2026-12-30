@@ -594,7 +594,7 @@ trackConn(TopBar.InputBegan:Connect(function(input)
 end))
 
 trackConn(UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 		local delta = input.Position - dragStart
 		MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 	end
@@ -714,7 +714,9 @@ local SHERIFF_STANDOFF_DISTANCE = 20.0
 local MIN_JUKE_DISTANCE = 9.0
 local LOBBY_FREEZE_RADIUS = 45.0
 
--- No-player-left-nearby -> hold still -> teleport back to lobby
+-- No-lobby-teleport fix: grace period after round start + no forced teleport back to lobby
+local NO_LOBBY_TELEPORT = true
+local ROUND_SPAWN_GRACE = 6.0
 local NO_PLAYER_RADIUS = 110.0
 local NO_PLAYER_HOLD_TIME = 2.2
 local noPlayersSince = nil
@@ -907,7 +909,7 @@ trackConn(Workspace.DescendantAdded:Connect(silenceSound))
 trackConn(SoundService.DescendantAdded:Connect(silenceSound))
 
 --------------------------------------------------------------------------------
--- 4. Round / Lobby Event Detection & Lobby Teleport
+-- 4. Round / Lobby Event Detection & Lobby Teleport (Disabled)
 --------------------------------------------------------------------------------
 local cachedLobbyPos = nil
 local lastLobbyScanAt = 0
@@ -938,20 +940,16 @@ local function findLobbyAnchorPos()
 end
 
 local function isNearLobby(rootPos)
+	if NO_LOBBY_TELEPORT then return false end
 	if not rootPos then return false end
 	local lobbyPos = findLobbyAnchorPos()
 	if not lobbyPos then return false end
 	return (rootPos - lobbyPos).Magnitude <= LOBBY_FREEZE_RADIUS
 end
 
-local function teleportBackToLobby(char, root)
-	if not char or not root then return false end
-	local lobbyPos = findLobbyAnchorPos()
-	if lobbyPos then
-		local cf = CFrame.new(lobbyPos)
-		pcall(function() char:PivotTo(cf) end)
-		root.CFrame = cf
-		return true
+local function teleportBackToLobby(_char, _root)
+	if NO_LOBBY_TELEPORT then
+		return false
 	end
 	return false
 end
@@ -2006,24 +2004,14 @@ task.spawn(function()
 			continue
 		end
 
-		-- No alive player left close to the bot -> hold still -> teleport back to lobby
-		if not hasNearbyAlivePlayer(root, NO_PLAYER_RADIUS) then
-			if not noPlayersSince then
-				noPlayersSince = now
-			end
-			local elapsed = now - noPlayersSince
+		-- No-lobby-teleport fix: hold still after round grace period without teleporting back to lobby
+		local roundAge = now - roundStartedAt
+		if roundAge > ROUND_SPAWN_GRACE and not hasNearbyAlivePlayer(root, NO_PLAYER_RADIUS) then
+			noPlayersSince = noPlayersSince or now
+			returningToLobby = false
 			hum:MoveTo(root.Position)
 			cachedWaypoints = {}
-
-			if elapsed < NO_PLAYER_HOLD_TIME then
-				RoleLabel.Text = string.format("No Targets (Hold %.1fs)", math.max(0, NO_PLAYER_HOLD_TIME - elapsed))
-			else
-				RoleLabel.Text = "Returning to Lobby..."
-				if not returningToLobby then
-					returningToLobby = true
-					teleportBackToLobby(char, root)
-				end
-			end
+			RoleLabel.Text = "Waiting for Targets..."
 			continue
 		else
 			noPlayersSince = nil
