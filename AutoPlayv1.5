@@ -714,6 +714,14 @@ local SHERIFF_STANDOFF_DISTANCE = 20.0
 local MIN_JUKE_DISTANCE = 9.0
 local LOBBY_FREEZE_RADIUS = 45.0
 
+-- Trap / Kill-Window Escape Settings
+local TRAP_ESCAPE_COOLDOWN = 4.5
+local TRAP_KILLER_MAX_DIST = 19.0
+local TRAP_SHERIFF_SAFE_DIST = 26.0
+local TRAP_BOXED_RADIUS = 11.0
+local TRAP_BOXED_MIN_RAYS = 5
+local lastTrapEscapeAt = 0
+
 -- No-player-left-nearby -> hold still -> teleport back to lobby
 local NO_PLAYER_RADIUS = 110.0
 local NO_PLAYER_HOLD_TIME = 2.2
@@ -786,6 +794,7 @@ local function setAutoPlayActive(active)
 		wasSheriffLastTick = false
 		noPlayersSince = nil
 		returningToLobby = false
+		lastTrapEscapeAt = 0
 		roundStartedAt = os.clock()
 		local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 		if root then
@@ -968,6 +977,7 @@ if GameEvent and GameEvent:IsA("RemoteEvent") then
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
+			lastTrapEscapeAt = 0
 			roundStartedAt = os.clock()
 			if type(data.PlayersInGame) == "table" then
 				for pName, role in pairs(data.PlayersInGame) do
@@ -988,6 +998,7 @@ if GameEvent and GameEvent:IsA("RemoteEvent") then
 			wasSheriffLastTick = false
 			noPlayersSince = nil
 			returningToLobby = false
+			lastTrapEscapeAt = 0
 			if not manualOverride then
 				setAutoPlayActive(false)
 			end
@@ -1440,7 +1451,6 @@ local function isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos)
 			local pChar = p.Character
 			local hrp = pChar and (pChar:FindFirstChild("HumanoidRootPart") or pChar:FindFirstChild("UpperTorso") or pChar:FindFirstChild("Torso"))
 			if hrp then
-				-- 1. Killer POV cone check (anyone in front of killer within ~65 studs)
 				local toP = hrp.Position - kOrigin
 				local pDist = toP.Magnitude
 				if pDist > 0.5 and pDist <= 65 then
@@ -1459,7 +1469,6 @@ local function isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos)
 					end
 				end
 
-				-- 2. Shot corridor check (anyone between me and killer)
 				if hasCorridor then
 					local toBlocker = hrp.Position - shotOrigin
 					local proj = toBlocker:Dot(shotDir)
@@ -1595,6 +1604,129 @@ local function isSheriffAimingOrLungingAtMe(sheriffPlayer, myRoot)
 end
 
 --------------------------------------------------------------------------------
+-- Trap / Kill-Window Detection & Farthest Innocent Safe Teleport
+--------------------------------------------------------------------------------
+local function isBotBoxedIn(char, root)
+	local origin = root.Position + Vector3.new(0, 0.5, 0)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { char }
+
+	local blockedRays = 0
+	local totalRays = 8
+	for i = 0, totalRays - 1 do
+		local angle = (i / totalRays) * math.pi * 2
+		local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local hit = Workspace:Raycast(origin, dir * TRAP_BOXED_RADIUS, params)
+		if hit and hit.Instance and hit.Instance.CanCollide then
+			blockedRays += 1
+		end
+	end
+	return blockedRays >= TRAP_BOXED_MIN_RAYS
+end
+
+local function findFarthestInnocentPlayer(myRoot, killerPlayer, sheriffPlayer)
+	local farthestPlayer, farthestRoot, bestDist = nil, nil, -1
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p ~= killerPlayer and p ~= sheriffPlayer and isPlayerAlive(p) then
+			local role = getPlayerRole(p)
+			if not (role:find("killer") or role:find("murder") or role:find("freezer")) then
+				local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					local d = (hrp.Position - myRoot.Position).Magnitude
+					if d > bestDist then
+						bestDist = d
+						farthestPlayer = p
+						farthestRoot = hrp
+					end
+				end
+			end
+		end
+	end
+
+	-- Fallback to any alive non-killer player if no strict innocent tag is found
+	if not farthestRoot then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LocalPlayer and p ~= killerPlayer and isPlayerAlive(p) then
+				local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					local d = (hrp.Position - myRoot.Position).Magnitude
+					if d > bestDist then
+						bestDist = d
+						farthestPlayer = p
+						farthestRoot = hrp
+					end
+				end
+			end
+		end
+	end
+
+	return farthestPlayer, farthestRoot, bestDist
+end
+
+local function computeSafeTeleportPosNearInnocent(char, innocentRoot, killerRoot)
+	local anchor = innocentRoot.Position
+	local awayDir = Vector3.new(0, 0, 1)
+	if killerRoot then
+		local flat = Vector3.new(anchor.X - killerRoot.Position.X, 0, anchor.Z - killerRoot.Position.Z)
+		if flat.Magnitude > 0.2 then
+			awayDir = flat.Unit
+		end
+	end
+
+	local offsets = {
+		awayDir * 8,
+		Vector3.new(-awayDir.Z, 0, awayDir.X) * 8,
+		Vector3.new(awayDir.Z, 0, -awayDir.X) * 8,
+		-awayDir * 7,
+		Vector3.zero,
+	}
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { char }
+
+	for _, off in ipairs(offsets) do
+		local candidate = anchor + off + Vector3.new(0, 3, 0)
+		local downHit = Workspace:Raycast(candidate, Vector3.new(0, -14, 0), rayParams)
+		local groundY = downHit and (downHit.Position.Y + 3.2) or anchor.Y
+		local finalPos = Vector3.new(candidate.X, groundY, candidate.Z)
+
+		local killerDistOK = (not killerRoot) or ((finalPos - killerRoot.Position).Magnitude >= 24)
+		if killerDistOK then
+			return CFrame.new(finalPos)
+		end
+	end
+
+	return CFrame.new(anchor + Vector3.new(0, 3.2, 0))
+end
+
+local function shouldEscapeKillerTrap(char, root, isKiller, killer, killerRoot, killerDist, sheriff, sheriffRoot, sheriffDist, now)
+	if isKiller or not killer or not killerRoot then return false end
+	if (now - lastTrapEscapeAt) < TRAP_ESCAPE_COOLDOWN then return false end
+
+	-- If a Sheriff is alive and close enough to intervene, don't force-escape
+	local sheriffClose = sheriff ~= nil and isPlayerAlive(sheriff) and sheriffRoot ~= nil and sheriffDist <= TRAP_SHERIFF_SAFE_DIST
+	if sheriffClose then return false end
+
+	local killerHasKnife = hasEquippedKnife(killer)
+	local clearKillLine = hasClearShot(killerRoot, char, root.Position)
+	local boxedIn = isBotBoxedIn(char, root)
+
+	-- Killer has a clear kill window on the bot
+	if killerHasKnife and clearKillLine and killerDist <= (TRAP_KILLER_MAX_DIST + 4) then
+		return true
+	end
+
+	-- Bot is enclosed/trapped near the killer without a nearby Sheriff
+	if boxedIn and killerDist <= (TRAP_KILLER_MAX_DIST + 9) then
+		return true
+	end
+
+	return false
+end
+
+--------------------------------------------------------------------------------
 -- Dead-Body "No" Rotation Tracker
 --------------------------------------------------------------------------------
 local trackedDeadConnections = {}
@@ -1658,7 +1790,6 @@ local function tryShootKiller(myRoot, killerPlayer)
 		aimPos = tRoot.Position
 	end
 
-	-- Do not shoot if any player is in front of killer POV or blocking shot corridor
 	if isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos) or isPlayerInFrontOfKiller(killerPlayer, myRoot, tRoot.Position) then
 		return false
 	end
@@ -1948,7 +2079,6 @@ task.spawn(function()
 			continue
 		end
 
-		-- No alive player left close to the bot -> hold still -> teleport back to lobby
 		if not hasNearbyAlivePlayer(root, NO_PLAYER_RADIUS) then
 			if not noPlayersSince then
 				noPlayersSince = now
@@ -2006,6 +2136,24 @@ task.spawn(function()
 		local sheriffRoot = sheriff and sheriff.Character and sheriff.Character:FindFirstChild("HumanoidRootPart") or nil
 		local sheriffHasGunOut = sheriff ~= nil and hasEquippedGun(sheriff)
 		local sheriffDist = sheriffRoot and (sheriffRoot.Position - root.Position).Magnitude or math.huge
+
+		-- Trap / Kill-Window Escape -> Teleport to Farthest Innocent
+		if shouldEscapeKillerTrap(char, root, isKiller, killer, killerRoot, killerDist, sheriff, sheriffRoot, sheriffDist, now) then
+			local _, farthestRoot = findFarthestInnocentPlayer(root, killer, sheriff)
+			if farthestRoot then
+				lastTrapEscapeAt = now
+				cachedWaypoints = {}
+				waypointIdx = 1
+				innocentHideSpot = nil
+				activeHideSpot = nil
+				local safeCF = computeSafeTeleportPosNearInnocent(char, farthestRoot, killerRoot)
+				pcall(function() char:PivotTo(safeCF) end)
+				root.CFrame = safeCF
+				hum:MoveTo(safeCF.Position)
+				RoleLabel.Text = "Escaped Trap -> Innocent"
+				continue
+			end
+		end
 
 		local sheriffThreatening = sheriff and isSheriffAimingOrLungingAtMe(sheriff, root)
 		local killerThreatening = killer and killerRoot and (isKillerMovingOrAimingAtMe(killer, root) or killerDist < MIN_JUKE_DISTANCE)
@@ -2083,7 +2231,6 @@ task.spawn(function()
 				local dirToKiller = flatDist > 0.001 and flatOffset.Unit or Vector3.new(1, 0, 0)
 				local strafeVec = Vector3.new(-dirToKiller.Z, 0, dirToKiller.X) * (math.sin(now * 2.6) >= 0 and 1 or -1)
 
-				-- If anyone is in front of killer POV or blocking shot, move outside/to the side of killer POV
 				if killer and isPlayerInFrontOfKiller(killer, root, killerRoot.Position) then
 					local sidePos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE + 4)
 					moveToAvoidWalls(char, root, hum, sidePos, now)
