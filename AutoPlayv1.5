@@ -347,10 +347,10 @@ local RejectBtn = Instance.new("TextButton")
 RejectBtn.Name = "RejectBtn"
 RejectBtn.Size = UDim2.new(0.5, -14, 0, 30)
 RejectBtn.Position = UDim2.new(0, 10, 1, -38)
-RejectBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+RejectBtn.BackgroundColor3 = Color3.fromRGB(115, 62, 74)
 RejectBtn.BackgroundTransparency = 1
 RejectBtn.Text = "Reject"
-RejectBtn.TextColor3 = Color3.fromRGB(230, 232, 240)
+RejectBtn.TextColor3 = Color3.fromRGB(252, 246, 248)
 RejectBtn.TextTransparency = 1
 RejectBtn.TextSize = 12
 RejectBtn.Font = Enum.Font.Fondamento
@@ -360,10 +360,17 @@ RejectBtn.ZIndex = 22
 RejectBtn.Parent = NotifFrame
 Instance.new("UICorner", RejectBtn).CornerRadius = UDim.new(0, 7)
 
+local rejectStroke = Instance.new("UIStroke")
+rejectStroke.Color = Color3.fromRGB(235, 150, 168)
+rejectStroke.Thickness = 1
+rejectStroke.Transparency = 1
+rejectStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+rejectStroke.Parent = RejectBtn
+
 local rejectGrad = Instance.new("UIGradient")
 rejectGrad.Color = ColorSequence.new{
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(68, 44, 52)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 24, 30)),
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(165, 82, 98)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(82, 42, 54)),
 }
 rejectGrad.Parent = RejectBtn
 
@@ -417,7 +424,8 @@ local function setNotificationVisible(visible)
 	TweenService:Create(notifStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
 	TweenService:Create(NotifTitle, info, { TextTransparency = visible and 0 or 1 }):Play()
 	TweenService:Create(NotifDesc, info, { TextTransparency = visible and 0 or 1 }):Play()
-	TweenService:Create(RejectBtn, info, { BackgroundTransparency = visible and 0.12 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(RejectBtn, info, { BackgroundTransparency = visible and 0.06 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(rejectStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
 	TweenService:Create(ApproveBtn, info, { BackgroundTransparency = visible and 0.08 or 1, TextTransparency = visible and 0 or 1 }):Play()
 
 	if not visible then
