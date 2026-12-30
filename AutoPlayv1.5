@@ -98,7 +98,7 @@ for _, enc in ipairs(WALL_CAMP_ENCODED) do
 end
 
 --------------------------------------------------------------------------------
--- 2. AutoPlay UI (Compact Dark + Gradients + Glow Pulse + Centered Notif)
+-- 2. AutoPlay UI (Compact Dark + Gradients + Glow Pulse + Centered Notifs)
 --------------------------------------------------------------------------------
 local uiParent = (pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui")) or LocalPlayer:WaitForChild("PlayerGui")
 local oldGui = uiParent:FindFirstChild("AutoPlayGui")
@@ -230,7 +230,7 @@ CloseBtn.ZIndex = 5
 CloseBtn.Parent = TopBar
 Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(1, 0)
 
--- Body Frame (avoids CanvasGroup text/gradient clipping bugs)
+-- Body Frame
 local BodyFrame = Instance.new("Frame")
 BodyFrame.Name = "BodyFrame"
 BodyFrame.Size = UDim2.new(1, -16, 1, -(PANEL_MIN_HEIGHT + 12))
@@ -398,6 +398,110 @@ approveGrad.Color = ColorSequence.new{
 }
 approveGrad.Parent = ApproveBtn
 
+-- Centered Close Confirmation Popup ("Are You Sure?" -> Yes / No)
+local CloseConfirmFrame = Instance.new("Frame")
+CloseConfirmFrame.Name = "CloseConfirmNotification"
+CloseConfirmFrame.Size = UDim2.new(0, 248, 0, 114)
+CloseConfirmFrame.Position = UDim2.new(0.5, -124, 0.5, -57)
+CloseConfirmFrame.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
+CloseConfirmFrame.BackgroundTransparency = 1
+CloseConfirmFrame.BorderSizePixel = 0
+CloseConfirmFrame.Visible = false
+CloseConfirmFrame.ZIndex = 30
+CloseConfirmFrame.Parent = AutoPlayGui
+Instance.new("UICorner", CloseConfirmFrame).CornerRadius = UDim.new(0, 10)
+
+local closeConfirmGrad = Instance.new("UIGradient")
+closeConfirmGrad.Color = ColorSequence.new{
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 46, 58)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 12, 16)),
+}
+closeConfirmGrad.Rotation = 45
+closeConfirmGrad.Parent = CloseConfirmFrame
+
+local closeConfirmStroke = Instance.new("UIStroke")
+closeConfirmStroke.Color = Color3.fromRGB(150, 165, 235)
+closeConfirmStroke.Thickness = 1.25
+closeConfirmStroke.Transparency = 1
+closeConfirmStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+closeConfirmStroke.Parent = CloseConfirmFrame
+
+local CloseConfirmTitle = Instance.new("TextLabel")
+CloseConfirmTitle.Size = UDim2.new(1, -20, 0, 20)
+CloseConfirmTitle.Position = UDim2.new(0, 10, 0, 8)
+CloseConfirmTitle.BackgroundTransparency = 1
+CloseConfirmTitle.Text = "Are You Sure?"
+CloseConfirmTitle.TextColor3 = Color3.fromRGB(250, 252, 255)
+CloseConfirmTitle.TextTransparency = 1
+CloseConfirmTitle.TextSize = 13
+CloseConfirmTitle.Font = Enum.Font.Fondamento
+CloseConfirmTitle.TextXAlignment = Enum.TextXAlignment.Left
+CloseConfirmTitle.ZIndex = 31
+CloseConfirmTitle.Parent = CloseConfirmFrame
+
+local CloseConfirmDesc = Instance.new("TextLabel")
+CloseConfirmDesc.Size = UDim2.new(1, -20, 0, 38)
+CloseConfirmDesc.Position = UDim2.new(0, 10, 0, 30)
+CloseConfirmDesc.BackgroundTransparency = 1
+CloseConfirmDesc.Text = "Close AutoPlay and stop all active loops?"
+CloseConfirmDesc.TextColor3 = Color3.fromRGB(210, 214, 226)
+CloseConfirmDesc.TextTransparency = 1
+CloseConfirmDesc.TextSize = 11
+CloseConfirmDesc.TextWrapped = true
+CloseConfirmDesc.TextYAlignment = Enum.TextYAlignment.Top
+CloseConfirmDesc.TextXAlignment = Enum.TextXAlignment.Left
+CloseConfirmDesc.Font = Enum.Font.Fondamento
+CloseConfirmDesc.ZIndex = 31
+CloseConfirmDesc.Parent = CloseConfirmFrame
+
+local ConfirmNoBtn = Instance.new("TextButton")
+ConfirmNoBtn.Name = "NoBtn"
+ConfirmNoBtn.Size = UDim2.new(0.5, -14, 0, 30)
+ConfirmNoBtn.Position = UDim2.new(0, 10, 1, -38)
+ConfirmNoBtn.BackgroundColor3 = Color3.fromRGB(58, 62, 82)
+ConfirmNoBtn.BackgroundTransparency = 1
+ConfirmNoBtn.Text = "No"
+ConfirmNoBtn.TextColor3 = Color3.fromRGB(240, 242, 250)
+ConfirmNoBtn.TextTransparency = 1
+ConfirmNoBtn.TextSize = 12
+ConfirmNoBtn.Font = Enum.Font.Fondamento
+ConfirmNoBtn.AutoButtonColor = false
+ConfirmNoBtn.BorderSizePixel = 0
+ConfirmNoBtn.ZIndex = 32
+ConfirmNoBtn.Parent = CloseConfirmFrame
+Instance.new("UICorner", ConfirmNoBtn).CornerRadius = UDim.new(0, 7)
+
+local confirmNoStroke = Instance.new("UIStroke")
+confirmNoStroke.Color = Color3.fromRGB(145, 155, 195)
+confirmNoStroke.Thickness = 1
+confirmNoStroke.Transparency = 1
+confirmNoStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+confirmNoStroke.Parent = ConfirmNoBtn
+
+local ConfirmYesBtn = Instance.new("TextButton")
+ConfirmYesBtn.Name = "YesBtn"
+ConfirmYesBtn.Size = UDim2.new(0.5, -14, 0, 30)
+ConfirmYesBtn.Position = UDim2.new(0.5, 4, 1, -38)
+ConfirmYesBtn.BackgroundColor3 = Color3.fromRGB(165, 82, 98)
+ConfirmYesBtn.BackgroundTransparency = 1
+ConfirmYesBtn.Text = "Yes"
+ConfirmYesBtn.TextColor3 = Color3.fromRGB(255, 248, 250)
+ConfirmYesBtn.TextTransparency = 1
+ConfirmYesBtn.TextSize = 12
+ConfirmYesBtn.Font = Enum.Font.Fondamento
+ConfirmYesBtn.AutoButtonColor = false
+ConfirmYesBtn.BorderSizePixel = 0
+ConfirmYesBtn.ZIndex = 32
+ConfirmYesBtn.Parent = CloseConfirmFrame
+Instance.new("UICorner", ConfirmYesBtn).CornerRadius = UDim.new(0, 7)
+
+local confirmYesStroke = Instance.new("UIStroke")
+confirmYesStroke.Color = Color3.fromRGB(235, 150, 168)
+confirmYesStroke.Thickness = 1
+confirmYesStroke.Transparency = 1
+confirmYesStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+confirmYesStroke.Parent = ConfirmYesBtn
+
 -- Notification Fade (Centered)
 local notifVisible = false
 local notifToken = 0
@@ -432,6 +536,45 @@ local function setNotificationVisible(visible)
 		task.delay(dur + 0.14, function()
 			if notifToken == myToken and not notifVisible then
 				NotifFrame.Visible = false
+			end
+		end)
+	end
+end
+
+local closeConfirmVisible = false
+local closeConfirmToken = 0
+
+local function setCloseConfirmVisible(visible)
+	if not scriptAlive and visible then return end
+	closeConfirmVisible = visible
+	closeConfirmToken += 1
+	local myToken = closeConfirmToken
+
+	local dur = visible and 0.55 or 0.42
+	local info = TweenInfo.new(dur, Enum.EasingStyle.Sine, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+	local posInfo = TweenInfo.new(dur + 0.1, Enum.EasingStyle.Quint, visible and Enum.EasingDirection.Out or Enum.EasingDirection.In)
+
+	if visible then
+		CloseConfirmFrame.Visible = true
+		CloseConfirmFrame.Position = UDim2.new(0.5, -124, 0.5, -43)
+	end
+
+	TweenService:Create(CloseConfirmFrame, posInfo, {
+		Position = visible and UDim2.new(0.5, -124, 0.5, -57) or UDim2.new(0.5, -124, 0.5, -45),
+	}):Play()
+	TweenService:Create(CloseConfirmFrame, info, { BackgroundTransparency = visible and 0.12 or 1 }):Play()
+	TweenService:Create(closeConfirmStroke, info, { Transparency = visible and 0.4 or 1 }):Play()
+	TweenService:Create(CloseConfirmTitle, info, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(CloseConfirmDesc, info, { TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(ConfirmNoBtn, info, { BackgroundTransparency = visible and 0.12 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(confirmNoStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
+	TweenService:Create(ConfirmYesBtn, info, { BackgroundTransparency = visible and 0.08 or 1, TextTransparency = visible and 0 or 1 }):Play()
+	TweenService:Create(confirmYesStroke, info, { Transparency = visible and 0.35 or 1 }):Play()
+
+	if not visible then
+		task.delay(dur + 0.14, function()
+			if closeConfirmToken == myToken and not closeConfirmVisible then
+				CloseConfirmFrame.Visible = false
 			end
 		end)
 	end
@@ -657,6 +800,7 @@ local function exitScriptUI()
 	manualOverride = false
 	setAutoPlayActive(false)
 	setNotificationVisible(false)
+	setCloseConfirmVisible(false)
 	setUIVisible(false)
 	for _, conn in ipairs(connections) do
 		pcall(function() conn:Disconnect() end)
@@ -669,7 +813,21 @@ local function exitScriptUI()
 	end)
 end
 
-CloseBtn.MouseButton1Click:Connect(exitScriptUI)
+CloseBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	setNotificationVisible(false)
+	setCloseConfirmVisible(true)
+end)
+
+ConfirmNoBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	setCloseConfirmVisible(false)
+end)
+
+ConfirmYesBtn.MouseButton1Click:Connect(function()
+	if not scriptAlive then return end
+	exitScriptUI()
+end)
 
 ToggleBtn.MouseButton1Click:Connect(function()
 	if not scriptAlive then return end
@@ -1260,44 +1418,107 @@ local function findBestKillTarget(myRoot)
 	return best, bestDist
 end
 
-local function isInnocentBlockingShot(myRoot, killerChar, aimPos)
-	local origin = myRoot.Position
-	local toAim = aimPos - origin
-	local shotDist = toAim.Magnitude
-	if shotDist < 0.5 then return false end
-	local shotDir = toAim.Unit
-	local corridorRadius = 3.2
+-- Checks if ANY player is in front of the killer (POV cone or shot corridor)
+local function isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos)
+	local kChar = killerPlayer and killerPlayer.Character
+	local kRoot = kChar and kChar:FindFirstChild("HumanoidRootPart")
+	if not kRoot or not myRoot then return false end
 
-	local function checkCharacter(model)
-		if not model or model == LocalPlayer.Character or model == killerChar then return false end
-		local hum = model:FindFirstChildOfClass("Humanoid")
-		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
-		if not hum or hum.Health <= 0 or not hrp then return false end
+	local kOrigin = kRoot.Position
+	local kForward = kRoot.CFrame.LookVector
+	local flatForward = Vector3.new(kForward.X, 0, kForward.Z)
+	if flatForward.Magnitude > 0.01 then flatForward = flatForward.Unit end
 
-		local toBlocker = hrp.Position - origin
-		local proj = toBlocker:Dot(shotDir)
-		if proj <= 0.5 or proj >= shotDist - 1.5 then return false end
-
-		local closestPt = origin + shotDir * proj
-		local perpDist = (hrp.Position - closestPt).Magnitude
-		if perpDist > corridorRadius then return false end
-
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { LocalPlayer.Character, killerChar }
-		local wallHit = Workspace:Raycast(origin, closestPt - origin, params)
-		if wallHit and wallHit.Instance.CanCollide and not wallHit.Instance:IsDescendantOf(model) then
-			return false
-		end
-		return true
-	end
+	local shotOrigin = myRoot.Position
+	local toAim = aimPos and (aimPos - shotOrigin) or (kOrigin - shotOrigin)
+	local hasCorridor = toAim.Magnitude > 0.5
+	local shotDir = hasCorridor and toAim.Unit or Vector3.zero
+	local shotDist = hasCorridor and toAim.Magnitude or 0
 
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer and checkCharacter(p.Character) then
-			return true
+		if p ~= LocalPlayer and p ~= killerPlayer and isPlayerAlive(p) then
+			local pChar = p.Character
+			local hrp = pChar and (pChar:FindFirstChild("HumanoidRootPart") or pChar:FindFirstChild("UpperTorso") or pChar:FindFirstChild("Torso"))
+			if hrp then
+				-- 1. Killer POV cone check (anyone in front of killer within ~65 studs)
+				local toP = hrp.Position - kOrigin
+				local pDist = toP.Magnitude
+				if pDist > 0.5 and pDist <= 65 then
+					local flatToP = Vector3.new(toP.X, 0, toP.Z)
+					if flatToP.Magnitude > 0.01 and flatForward.Magnitude > 0.01 then
+						local dot = flatForward:Dot(flatToP.Unit)
+						if dot > 0.68 then
+							local params = RaycastParams.new()
+							params.FilterType = Enum.RaycastFilterType.Exclude
+							params.FilterDescendantsInstances = { kChar, LocalPlayer.Character }
+							local wallHit = Workspace:Raycast(kOrigin, toP, params)
+							if not wallHit or not wallHit.Instance.CanCollide or wallHit.Instance:IsDescendantOf(pChar) then
+								return true
+							end
+						end
+					end
+				end
+
+				-- 2. Shot corridor check (anyone between me and killer)
+				if hasCorridor then
+					local toBlocker = hrp.Position - shotOrigin
+					local proj = toBlocker:Dot(shotDir)
+					if proj > 0.5 and proj < shotDist - 1.2 then
+						local closestPt = shotOrigin + shotDir * proj
+						if (hrp.Position - closestPt).Magnitude <= 4.2 then
+							local params = RaycastParams.new()
+							params.FilterType = Enum.RaycastFilterType.Exclude
+							params.FilterDescendantsInstances = { LocalPlayer.Character, kChar }
+							local wallHit = Workspace:Raycast(shotOrigin, closestPt - shotOrigin, params)
+							if not wallHit or not wallHit.Instance.CanCollide or wallHit.Instance:IsDescendantOf(pChar) then
+								return true
+							end
+						end
+					end
+				end
+			end
 		end
 	end
+
 	return false
+end
+
+-- Moves bot outside/to the side of the killer's POV so it doesn't stand in front
+local function computeSideOfKillerPOVPos(myRoot, killerRoot, standoffDist)
+	local dist = standoffDist or SHERIFF_STANDOFF_DISTANCE
+	local kForward = killerRoot.CFrame.LookVector
+	local flatForward = Vector3.new(kForward.X, 0, kForward.Z)
+	if flatForward.Magnitude < 0.01 then
+		local delta = myRoot.Position - killerRoot.Position
+		flatForward = Vector3.new(delta.X, 0, delta.Z)
+		if flatForward.Magnitude < 0.01 then flatForward = Vector3.new(0, 0, 1) end
+	end
+	flatForward = flatForward.Unit
+
+	local right = Vector3.new(-flatForward.Z, 0, flatForward.X)
+	local left = -right
+	local back = -flatForward
+
+	local candidates = {
+		killerRoot.Position + right * dist + back * (dist * 0.45),
+		killerRoot.Position + left * dist + back * (dist * 0.45),
+		killerRoot.Position + back * (dist * 1.15) + right * 5,
+		killerRoot.Position + back * (dist * 1.15) + left * 5,
+	}
+
+	local bestPos, bestScore = candidates[1], -math.huge
+	for _, c in ipairs(candidates) do
+		local dSelf = (c - myRoot.Position).Magnitude
+		local toC = (c - killerRoot.Position)
+		local flatC = Vector3.new(toC.X, 0, toC.Z)
+		local dotForward = flatC.Magnitude > 0.01 and flatForward:Dot(flatC.Unit) or 0
+		local score = -dSelf * 1.2 - math.max(0, dotForward) * 60
+		if score > bestScore then
+			bestScore = score
+			bestPos = c
+		end
+	end
+	return bestPos
 end
 
 local targetVelHistory = {}
@@ -1437,7 +1658,8 @@ local function tryShootKiller(myRoot, killerPlayer)
 		aimPos = tRoot.Position
 	end
 
-	if isInnocentBlockingShot(myRoot, tChar, aimPos) or isInnocentBlockingShot(myRoot, tChar, tRoot.Position) then
+	-- Do not shoot if any player is in front of killer POV or blocking shot corridor
+	if isPlayerInFrontOfKiller(killerPlayer, myRoot, aimPos) or isPlayerInFrontOfKiller(killerPlayer, myRoot, tRoot.Position) then
 		return false
 	end
 
@@ -1831,7 +2053,6 @@ task.spawn(function()
 							end
 						end
 					else
-						-- Smarter flank/intercept chase instead of walking in a straight line
 						local vel = updateTargetVelocity(target, tRoot, now)
 						local leadPos = tRoot.Position + Vector3.new(vel.X, 0, vel.Z) * math.clamp(dist / 24, 0, 0.45)
 						if dist < 14 then
@@ -1862,21 +2083,25 @@ task.spawn(function()
 				local dirToKiller = flatDist > 0.001 and flatOffset.Unit or Vector3.new(1, 0, 0)
 				local strafeVec = Vector3.new(-dirToKiller.Z, 0, dirToKiller.X) * (math.sin(now * 2.6) >= 0 and 1 or -1)
 
-				if flatDist < SHERIFF_MIN_DISTANCE then
-					local retreatPos = killerRoot.Position - (dirToKiller * SHERIFF_STANDOFF_DISTANCE) + strafeVec * 6
+				-- If anyone is in front of killer POV or blocking shot, move outside/to the side of killer POV
+				if killer and isPlayerInFrontOfKiller(killer, root, killerRoot.Position) then
+					local sidePos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE + 4)
+					moveToAvoidWalls(char, root, hum, sidePos, now)
+				elseif flatDist < SHERIFF_MIN_DISTANCE then
+					local retreatPos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE)
 					moveToAvoidWalls(char, root, hum, retreatPos, now)
 				elseif sheriffAcquiredAt and now < sheriffAcquiredAt then
 					local cover = pickSafestHideSpot(root, killerRoot)
 					if cover and (cover.Position - root.Position).Magnitude > 3 then
 						moveToAvoidWalls(char, root, hum, cover.Position, now)
 					elseif flatDist < SHERIFF_STANDOFF_DISTANCE then
-						local kitePos = killerRoot.Position - (dirToKiller * SHERIFF_STANDOFF_DISTANCE)
+						local kitePos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE)
 						moveToAvoidWalls(char, root, hum, kitePos, now)
 					else
 						hum:MoveTo(root.Position)
 					end
 				elseif flatDist > SHERIFF_STANDOFF_DISTANCE + 6 then
-					local ringPos = killerRoot.Position - (dirToKiller * SHERIFF_STANDOFF_DISTANCE) + strafeVec * 4
+					local ringPos = computeSideOfKillerPOVPos(root, killerRoot, SHERIFF_STANDOFF_DISTANCE)
 					moveToAvoidWalls(char, root, hum, ringPos, now)
 				else
 					hum:MoveTo(root.Position + strafeVec * 5)
@@ -1980,7 +2205,12 @@ trackConn(RunService.Heartbeat:Connect(function()
 			local killer = findKillerPlayer()
 			local kRoot = killer and killer.Character and killer.Character:FindFirstChild("HumanoidRootPart")
 			if kRoot and (kRoot.Position - root.Position).Magnitude <= 98 then
-				tryShootKiller(root, killer)
+				if not isPlayerInFrontOfKiller(killer, root, kRoot.Position) then
+					tryShootKiller(root, killer)
+				else
+					local sidePos = computeSideOfKillerPOVPos(root, kRoot, SHERIFF_STANDOFF_DISTANCE + 4)
+					moveToAvoidWalls(char, root, hum, sidePos, os.clock())
+				end
 			end
 		elseif isKiller and hasKnife then
 			local target, dist = findBestKillTarget(root)
