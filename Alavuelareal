@@ -1,0 +1,1071 @@
+-- Services
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Camera = Workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Remotes Check
+local Events = ReplicatedStorage:WaitForChild("Events", 5)
+local RevolverRemote = Events and Events:FindFirstChild("Revolver")
+local EquipRemote = Events and Events:FindFirstChild("Equip")
+local GameEvent = Events and Events:FindFirstChild("Game")
+local KnifeEvent = Events and Events:FindFirstChild("Knife")
+
+--------------------------------------------------------------------------------
+-- 0. Auto WalkSpeed (18) & Infinite Jump (Persists Across Resets)
+--------------------------------------------------------------------------------
+local function applyPlayerMods(char)
+    local hum = char:WaitForChild("Humanoid", 5)
+    if hum then
+        hum.WalkSpeed = 18
+        hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+            if hum.WalkSpeed ~= 18 then
+                hum.WalkSpeed = 18
+            end
+        end)
+    end
+end
+
+if LocalPlayer.Character then
+    applyPlayerMods(LocalPlayer.Character)
+end
+LocalPlayer.CharacterAdded:Connect(applyPlayerMods)
+
+UserInputService.JumpRequest:Connect(function()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- 1. Remove / Silence All Background Music and Sound Effects
+--------------------------------------------------------------------------------
+local function silenceSound(sound)
+    if sound:IsA("Sound") then
+        sound.Volume = 0
+        sound.SoundId = ""
+        pcall(function() sound:Stop() end)
+    end
+end
+
+for _, obj in ipairs(Workspace:GetDescendants()) do silenceSound(obj) end
+for _, obj in ipairs(SoundService:GetDescendants()) do silenceSound(obj) end
+
+Workspace.DescendantAdded:Connect(silenceSound)
+SoundService.DescendantAdded:Connect(silenceSound)
+
+--------------------------------------------------------------------------------
+-- 2. Compact Charcoal UI ("AlaVuela Again") & Smooth Fade Animations
+--------------------------------------------------------------------------------
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AlaVuelaAgainGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+
+local function addCorner(parent, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = parent
+    return c
+end
+
+local function addStroke(parent, color, transparency, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color or Color3.fromRGB(95, 95, 100)
+    s.Transparency = transparency or 0.55
+    s.Thickness = thickness or 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = parent
+    return s
+end
+
+local function tweenProp(obj, info, props)
+    local t = TweenService:Create(obj, info, props)
+    t:Play()
+    return t
+end
+
+-- Charcoal Palette
+local COL_BG = Color3.fromRGB(28, 28, 30)
+local COL_BTN_OFF = Color3.fromRGB(44, 44, 48)
+local COL_BTN_ON = Color3.fromRGB(82, 82, 90)
+local COL_INPUT = Color3.fromRGB(38, 38, 42)
+local COL_BORDER = Color3.fromRGB(90, 90, 96)
+local COL_BORDER_ON = Color3.fromRGB(190, 190, 200)
+local COL_TEXT_BRIGHT = Color3.fromRGB(245, 245, 248)
+local COL_TEXT_DIM = Color3.fromRGB(215, 215, 222)
+local COL_PLACEHOLDER = Color3.fromRGB(145, 145, 155)
+local COL_DOT_OFF = Color3.fromRGB(115, 115, 125)
+local COL_DOT_ON = Color3.fromRGB(245, 245, 250)
+
+-- On-Screen Notification Banner (Compact, Charcoal, Fade In/Out)
+local NotifLabel = Instance.new("TextLabel")
+NotifLabel.Size = UDim2.new(0, 240, 0, 28)
+NotifLabel.Position = UDim2.new(0.5, -120, 0.08, 0)
+NotifLabel.BackgroundColor3 = COL_BG
+NotifLabel.BackgroundTransparency = 1
+NotifLabel.TextColor3 = COL_TEXT_BRIGHT
+NotifLabel.TextTransparency = 1
+NotifLabel.TextSize = 11
+NotifLabel.Font = Enum.Font.GothamSemibold
+NotifLabel.Text = ""
+NotifLabel.Visible = false
+NotifLabel.Parent = ScreenGui
+addCorner(NotifLabel, 7)
+local notifStroke = addStroke(NotifLabel, COL_BORDER_ON, 1, 1)
+
+local notifToken = 0
+local function showNotification(text)
+    notifToken += 1
+    local currentToken = notifToken
+    NotifLabel.Text = text
+    NotifLabel.Visible = true
+    NotifLabel.Position = UDim2.new(0.5, -120, 0.062, 0)
+
+    tweenProp(NotifLabel, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0.5, -120, 0.08, 0),
+        BackgroundTransparency = 0.14,
+        TextTransparency = 0,
+    })
+    tweenProp(notifStroke, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Transparency = 0.4,
+    })
+
+    task.delay(3.0, function()
+        if currentToken ~= notifToken then return end
+        local outTween = tweenProp(NotifLabel, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+            Position = UDim2.new(0.5, -120, 0.062, 0),
+            BackgroundTransparency = 1,
+            TextTransparency = 1,
+        })
+        tweenProp(notifStroke, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+            Transparency = 1,
+        })
+        outTween.Completed:Connect(function()
+            if currentToken == notifToken then
+                NotifLabel.Visible = false
+            end
+        end)
+    end)
+end
+
+-- Prompt Card System (Fade In / Fade Out for Dropped Gun)
+local PromptFrame = Instance.new("Frame")
+PromptFrame.Name = "PromptCard"
+PromptFrame.Size = UDim2.new(0, 260, 0, 74)
+PromptFrame.Position = UDim2.new(0.5, -130, 0.16, 0)
+PromptFrame.BackgroundColor3 = COL_BG
+PromptFrame.BackgroundTransparency = 1
+PromptFrame.Visible = false
+PromptFrame.Parent = ScreenGui
+addCorner(PromptFrame, 8)
+local promptStroke = addStroke(PromptFrame, COL_BORDER_ON, 1, 1)
+
+local PromptText = Instance.new("TextLabel")
+PromptText.Size = UDim2.new(1, -16, 0, 38)
+PromptText.Position = UDim2.new(0, 8, 0, 4)
+PromptText.BackgroundTransparency = 1
+PromptText.TextColor3 = COL_TEXT_BRIGHT
+PromptText.TextTransparency = 1
+PromptText.TextSize = 11
+PromptText.Font = Enum.Font.GothamSemibold
+PromptText.TextWrapped = true
+PromptText.Text = ""
+PromptText.Parent = PromptFrame
+
+local AcceptBtn = Instance.new("TextButton")
+AcceptBtn.Size = UDim2.new(0.45, -6, 0, 22)
+AcceptBtn.Position = UDim2.new(0.04, 0, 1, -28)
+AcceptBtn.BackgroundColor3 = COL_BTN_ON
+AcceptBtn.BackgroundTransparency = 1
+AcceptBtn.TextColor3 = COL_TEXT_BRIGHT
+AcceptBtn.TextTransparency = 1
+AcceptBtn.TextSize = 10
+AcceptBtn.Font = Enum.Font.GothamBold
+AcceptBtn.Text = "Accept"
+AcceptBtn.AutoButtonColor = false
+AcceptBtn.Parent = PromptFrame
+addCorner(AcceptBtn, 6)
+
+local RejectBtn = Instance.new("TextButton")
+RejectBtn.Size = UDim2.new(0.45, -6, 0, 22)
+RejectBtn.Position = UDim2.new(0.51, 0, 1, -28)
+RejectBtn.BackgroundColor3 = COL_BTN_OFF
+RejectBtn.BackgroundTransparency = 1
+RejectBtn.TextColor3 = COL_TEXT_DIM
+RejectBtn.TextTransparency = 1
+RejectBtn.TextSize = 10
+RejectBtn.Font = Enum.Font.GothamBold
+RejectBtn.Text = "Reject"
+RejectBtn.AutoButtonColor = false
+RejectBtn.Parent = PromptFrame
+addCorner(RejectBtn, 6)
+
+local activePromptCallback = nil
+local promptBusy = false
+
+local function hidePrompt()
+    activePromptCallback = nil
+    local info = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    tweenProp(PromptFrame, info, { BackgroundTransparency = 1 })
+    tweenProp(promptStroke, info, { Transparency = 1 })
+    tweenProp(PromptText, info, { TextTransparency = 1 })
+    tweenProp(AcceptBtn, info, { BackgroundTransparency = 1, TextTransparency = 1 })
+    local out = tweenProp(RejectBtn, info, { BackgroundTransparency = 1, TextTransparency = 1 })
+    out.Completed:Connect(function()
+        if not activePromptCallback then
+            PromptFrame.Visible = false
+            promptBusy = false
+        end
+    end)
+end
+
+local function showPrompt(message, acceptLabel, rejectLabel, onChoice)
+    if promptBusy then return end
+    promptBusy = true
+    activePromptCallback = onChoice
+    PromptText.Text = message
+    AcceptBtn.Text = acceptLabel
+    RejectBtn.Text = rejectLabel
+    PromptFrame.Visible = true
+
+    local info = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    tweenProp(PromptFrame, info, { BackgroundTransparency = 0.12 })
+    tweenProp(promptStroke, info, { Transparency = 0.35 })
+    tweenProp(PromptText, info, { TextTransparency = 0 })
+    tweenProp(AcceptBtn, info, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+    tweenProp(RejectBtn, info, { BackgroundTransparency = 0.16, TextTransparency = 0 })
+end
+
+AcceptBtn.MouseButton1Click:Connect(function()
+    local cb = activePromptCallback
+    hidePrompt()
+    if cb then task.spawn(cb, true) end
+end)
+
+RejectBtn.MouseButton1Click:Connect(function()
+    local cb = activePromptCallback
+    hidePrompt()
+    if cb then task.spawn(cb, false) end
+end)
+
+-- Overhead Player Role Notification (Stays for 15s, then fades away)
+local function showOverheadRole(headPart, playerName, role)
+    if not headPart then return end
+    local bg = Instance.new("BillboardGui")
+    bg.Name = "RoleOverhead"
+    bg.Size = UDim2.new(0, 106, 0, 24)
+    bg.StudsOffset = Vector3.new(0, 2.5, 0)
+    bg.Adornee = headPart
+    bg.AlwaysOnTop = true
+    bg.Parent = headPart
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundColor3 = COL_BG
+    label.BackgroundTransparency = 1
+    label.TextColor3 = role == "Killer" and Color3.fromRGB(255, 85, 105) or (role == "Investigator" and Color3.fromRGB(80, 185, 255) or Color3.fromRGB(235, 235, 242))
+    label.TextStrokeTransparency = 1
+    label.TextTransparency = 1
+    label.TextSize = 10
+    label.Font = Enum.Font.GothamBold
+    label.Text = playerName:gsub(" %*me%*", "") .. " · " .. role:upper()
+    label.Parent = bg
+    addCorner(label, 5)
+
+    tweenProp(label, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        BackgroundTransparency = 0.35,
+        TextTransparency = 0,
+        TextStrokeTransparency = 0.55,
+    })
+
+    task.spawn(function()
+        task.wait(15)
+        local fade = tweenProp(label, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            BackgroundTransparency = 1,
+            TextTransparency = 1,
+            TextStrokeTransparency = 1,
+        })
+        fade.Completed:Wait()
+        bg:Destroy()
+    end)
+end
+
+-- Main Compact Panel (152px wide, trimmed to remaining controls)
+local PANEL_WIDTH = 152
+local HEADER_HEIGHT = 24
+local FULL_HEIGHT = 148
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, PANEL_WIDTH, 0, FULL_HEIGHT)
+MainFrame.Position = UDim2.new(0.03, 0, 0.14, 0)
+MainFrame.BackgroundColor3 = COL_BG
+MainFrame.BackgroundTransparency = 1
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+addCorner(MainFrame, 9)
+local mainStroke = addStroke(MainFrame, COL_BORDER, 1, 1)
+
+-- Title Bar Header
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, HEADER_HEIGHT)
+TitleBar.BackgroundTransparency = 1
+TitleBar.Parent = MainFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -28, 1, 0)
+Title.Position = UDim2.new(0, 8, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "AlaVuela"
+Title.TextColor3 = COL_TEXT_BRIGHT
+Title.TextTransparency = 1
+Title.TextSize = 11
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 18, 0, 18)
+MinimizeBtn.Position = UDim2.new(1, -21, 0.5, -9)
+MinimizeBtn.BackgroundColor3 = COL_BTN_OFF
+MinimizeBtn.BackgroundTransparency = 1
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = COL_TEXT_BRIGHT
+MinimizeBtn.TextTransparency = 1
+MinimizeBtn.TextSize = 12
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.AutoButtonColor = false
+MinimizeBtn.Parent = TitleBar
+addCorner(MinimizeBtn, 5)
+
+local Divider = Instance.new("Frame")
+Divider.Size = UDim2.new(1, -12, 0, 1)
+Divider.Position = UDim2.new(0, 6, 0, HEADER_HEIGHT)
+Divider.BackgroundColor3 = COL_BORDER
+Divider.BackgroundTransparency = 1
+Divider.BorderSizePixel = 0
+Divider.Parent = MainFrame
+
+-- Container for Toggles & Inputs
+local Container = Instance.new("Frame")
+Container.Name = "Container"
+Container.Size = UDim2.new(1, -12, 1, -(HEADER_HEIGHT + 8))
+Container.Position = UDim2.new(0, 6, 0, HEADER_HEIGHT + 5)
+Container.BackgroundTransparency = 1
+Container.Parent = MainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 4)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = Container
+
+local getCoinsEnabled = false
+local targetPlayerSelected = nil
+local toggleControls = {}
+
+local function createSmallToggle(order, defaultText, callback)
+    local btn = Instance.new("TextButton")
+    btn.LayoutOrder = order
+    btn.Size = UDim2.new(1, 0, 0, 24)
+    btn.BackgroundColor3 = COL_BTN_OFF
+    btn.BackgroundTransparency = 1
+    btn.TextColor3 = COL_TEXT_DIM
+    btn.TextTransparency = 1
+    btn.TextSize = 10
+    btn.Font = Enum.Font.GothamMedium
+    btn.Text = defaultText
+    btn.AutoButtonColor = false
+    btn.Parent = Container
+
+    addCorner(btn, 6)
+    local stroke = addStroke(btn, COL_BORDER, 1, 1)
+
+    local dot = Instance.new("Frame")
+    dot.Size = UDim2.new(0, 6, 0, 6)
+    dot.Position = UDim2.new(1, -12, 0.5, -3)
+    dot.BackgroundColor3 = COL_DOT_OFF
+    dot.BackgroundTransparency = 1
+    dot.BorderSizePixel = 0
+    dot.Parent = btn
+    addCorner(dot, 3)
+
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    local pad = Instance.new("UIPadding")
+    pad.PaddingLeft = UDim.new(0, 8)
+    pad.Parent = btn
+
+    local active = false
+    local function applyState(instant)
+        local ti = TweenInfo.new(instant and 0 or 0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        if active then
+            tweenProp(btn, ti, {
+                BackgroundColor3 = COL_BTN_ON,
+                BackgroundTransparency = 0.08,
+                TextColor3 = COL_TEXT_BRIGHT,
+            })
+            tweenProp(stroke, ti, { Color = COL_BORDER_ON, Transparency = 0.2 })
+            tweenProp(dot, ti, { BackgroundColor3 = COL_DOT_ON, Transparency = 0 })
+        else
+            tweenProp(btn, ti, {
+                BackgroundColor3 = COL_BTN_OFF,
+                BackgroundTransparency = 0.12,
+                TextColor3 = COL_TEXT_DIM,
+            })
+            tweenProp(stroke, ti, { Color = COL_BORDER, Transparency = 0.65 })
+            tweenProp(dot, ti, { BackgroundColor3 = COL_DOT_OFF, Transparency = 0.15 })
+        end
+    end
+
+    btn.MouseEnter:Connect(function()
+        if not active then
+            tweenProp(stroke, TweenInfo.new(0.15), { Transparency = 0.3 })
+        end
+    end)
+    btn.MouseLeave:Connect(function()
+        if not active then
+            tweenProp(stroke, TweenInfo.new(0.15), { Transparency = 0.65 })
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(function()
+        active = not active
+        applyState(false)
+        callback(active)
+    end)
+
+    table.insert(toggleControls, { btn = btn, stroke = stroke, dot = dot, applyState = applyState })
+    return btn
+end
+
+createSmallToggle(1, "Get Coins", function(state) getCoinsEnabled = state end)
+
+local UsernameBox = Instance.new("TextBox")
+UsernameBox.LayoutOrder = 2
+UsernameBox.Size = UDim2.new(1, 0, 0, 23)
+UsernameBox.BackgroundColor3 = COL_INPUT
+UsernameBox.BackgroundTransparency = 1
+UsernameBox.TextColor3 = COL_TEXT_BRIGHT
+UsernameBox.TextTransparency = 1
+UsernameBox.PlaceholderColor3 = COL_PLACEHOLDER
+UsernameBox.PlaceholderText = "Target user..."
+UsernameBox.TextSize = 10
+UsernameBox.Font = Enum.Font.GothamMedium
+UsernameBox.Text = ""
+UsernameBox.ClearTextOnFocus = false
+UsernameBox.Parent = Container
+addCorner(UsernameBox, 6)
+local boxStroke = addStroke(UsernameBox, COL_BORDER, 1, 1)
+local boxPad = Instance.new("UIPadding")
+boxPad.PaddingLeft = UDim.new(0, 8)
+boxPad.PaddingRight = UDim.new(0, 8)
+boxPad.Parent = UsernameBox
+
+UsernameBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local query = UsernameBox.Text:lower()
+    if query == "" then
+        targetPlayerSelected = nil
+        return
+    end
+
+    local found = nil
+    for _, p in ipairs(Players:GetPlayers()) do
+        local nameLower = p.Name:lower()
+        local dispLower = p.DisplayName:lower()
+        if nameLower:sub(1, #query) == query or dispLower:sub(1, #query) == query or ("@" .. nameLower):sub(1, #query) == query then
+            found = p
+            break
+        end
+    end
+
+    targetPlayerSelected = found
+    if found then
+        UsernameBox.Text = found.Name
+    end
+end)
+
+-- Minimize Functionality
+local isMinimized = false
+MinimizeBtn.MouseButton1Click:Connect(function()
+    isMinimized = not isMinimized
+    MinimizeBtn.Text = isMinimized and "+" or "-"
+
+    local resizeInfo = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    if isMinimized then
+        for _, ctrl in ipairs(toggleControls) do
+            tweenProp(ctrl.btn, TweenInfo.new(0.14), { TextTransparency = 1, BackgroundTransparency = 1 })
+            tweenProp(ctrl.stroke, TweenInfo.new(0.14), { Transparency = 1 })
+            tweenProp(ctrl.dot, TweenInfo.new(0.14), { Transparency = 1 })
+        end
+        tweenProp(UsernameBox, TweenInfo.new(0.14), { TextTransparency = 1, BackgroundTransparency = 1 })
+        tweenProp(boxStroke, TweenInfo.new(0.14), { Transparency = 1 })
+        tweenProp(Divider, TweenInfo.new(0.14), { BackgroundTransparency = 1 })
+        task.delay(0.08, function()
+            if isMinimized then Container.Visible = false end
+        end)
+        tweenProp(MainFrame, resizeInfo, { Size = UDim2.new(0, PANEL_WIDTH, 0, HEADER_HEIGHT) })
+    else
+        Container.Visible = true
+        tweenProp(MainFrame, resizeInfo, { Size = UDim2.new(0, PANEL_WIDTH, 0, FULL_HEIGHT) })
+        tweenProp(Divider, TweenInfo.new(0.22), { BackgroundTransparency = 0.6 })
+        for _, ctrl in ipairs(toggleControls) do
+            ctrl.applyState(false)
+            tweenProp(ctrl.btn, TweenInfo.new(0.22), { TextTransparency = 0 })
+        end
+        tweenProp(UsernameBox, TweenInfo.new(0.22), { BackgroundTransparency = 0.12, TextTransparency = 0 })
+        tweenProp(boxStroke, TweenInfo.new(0.22), { Transparency = 0.55 })
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- 3. Circular AutoShoot Button (One-Shot Action + Draggable + 3s Hold-to-Lock)
+--------------------------------------------------------------------------------
+local AutoShootBtn = Instance.new("TextButton")
+AutoShootBtn.Name = "AutoShootButton"
+AutoShootBtn.Size = UDim2.new(0, 56, 0, 56)
+AutoShootBtn.Position = UDim2.new(0.03, 0, 0.56, 0)
+AutoShootBtn.BackgroundColor3 = COL_BG
+AutoShootBtn.BackgroundTransparency = 1
+AutoShootBtn.TextColor3 = COL_TEXT_BRIGHT
+AutoShootBtn.TextTransparency = 1
+AutoShootBtn.TextSize = 9
+AutoShootBtn.Font = Enum.Font.GothamBold
+AutoShootBtn.Text = "Shoot"
+AutoShootBtn.Active = true
+AutoShootBtn.AutoButtonColor = false
+AutoShootBtn.Parent = ScreenGui
+
+addCorner(AutoShootBtn, 999)
+local shootStroke = addStroke(AutoShootBtn, COL_BORDER, 1, 1.2)
+
+-- Smooth Startup Fade In + *Loaded!* Notification
+task.spawn(function()
+    local fadeIn = TweenInfo.new(0.85, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    tweenProp(MainFrame, fadeIn, { BackgroundTransparency = 0.1 })
+    tweenProp(mainStroke, fadeIn, { Transparency = 0.45 })
+    tweenProp(Title, fadeIn, { TextTransparency = 0 })
+    tweenProp(MinimizeBtn, fadeIn, { BackgroundTransparency = 0.18, TextTransparency = 0 })
+    tweenProp(Divider, fadeIn, { BackgroundTransparency = 0.6 })
+
+    for _, ctrl in ipairs(toggleControls) do
+        ctrl.applyState(false)
+        tweenProp(ctrl.btn, fadeIn, { TextTransparency = 0 })
+    end
+    tweenProp(UsernameBox, fadeIn, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+    tweenProp(boxStroke, fadeIn, { Transparency = 0.55 })
+
+    tweenProp(AutoShootBtn, fadeIn, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+    tweenProp(shootStroke, fadeIn, { Transparency = 0.45 })
+
+    task.wait(0.25)
+    showNotification("*Loaded!*")
+end)
+
+--------------------------------------------------------------------------------
+-- 4. Helper Functions: Inventory, Gun Checks & Shot Execution
+--------------------------------------------------------------------------------
+local function getRegisteredWeaponNames()
+    local knifeNames = {}
+    local revolverNames = {}
+    pcall(function()
+        local weaponsFolder = ReplicatedStorage:FindFirstChild("Weapons")
+        if weaponsFolder then
+            local knifesFolder = weaponsFolder:FindFirstChild("Knifes") or weaponsFolder:FindFirstChild("Knives")
+            if knifesFolder then
+                for _, item in ipairs(knifesFolder:GetChildren()) do
+                    knifeNames[item.Name:lower()] = true
+                end
+            end
+
+            local revolversFolder = weaponsFolder:FindFirstChild("Revolvers") or weaponsFolder:FindFirstChild("Guns")
+            if revolversFolder then
+                for _, item in ipairs(revolversFolder:GetChildren()) do
+                    revolverNames[item.Name:lower()] = true
+                end
+            end
+        end
+    end)
+    return knifeNames, revolverNames
+end
+
+local registeredKnifes, registeredRevolvers = getRegisteredWeaponNames()
+
+function checkInventoryForRole(player, character)
+    local hasRed = false
+    local hasBlue = false
+
+    local containers = {character, player:FindFirstChild("Backpack")}
+    for _, container in ipairs(containers) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local nameLower = item.Name:lower()
+                    if registeredKnifes[nameLower] or nameLower:find("knife") or nameLower:find("killer") or nameLower:find("blade") or nameLower:find("dagger") or nameLower:find("murder") then
+                        hasRed = true
+                    elseif registeredRevolvers[nameLower] or nameLower:find("gun") or nameLower:find("revolver") or nameLower:find("sheriff") or nameLower:find("investigator") or nameLower:find("pistol") then
+                        hasBlue = true
+                    end
+                end
+            end
+        end
+    end
+    return hasRed, hasBlue
+end
+
+local function hasLocalGun()
+    local char = LocalPlayer.Character
+    local _, hasBlue = checkInventoryForRole(LocalPlayer, char)
+    if hasBlue then return true end
+
+    local role = LocalPlayer:GetAttribute("Role") or ""
+    if role == "Sheriff" or role == "Investigator" then
+        return true
+    end
+    return false
+end
+
+local function isMurderer(player)
+    if not player or player == LocalPlayer then return false end
+    local char = player.Character
+    if not char or not char:FindFirstChild("Humanoid") or char.Humanoid.Health <= 0 then return false end
+
+    local role = player:GetAttribute("Role") or (player.Team and player.Team.Name) or ""
+    local hasRedTool, _ = checkInventoryForRole(player, char)
+
+    return (role == "Killer" or role == "Murderer" or role == "Murder" or hasRedTool)
+end
+
+local function getTargetAimPosition(targetChar, targetRoot)
+    if not targetChar or not targetRoot then return nil end
+    local cf, size = targetChar:GetBoundingBox()
+    local adjustedPos = cf.Position + Vector3.new(0, size.Y * 0.15, 0)
+
+    local velocity = targetRoot.AssemblyLinearVelocity or Vector3.new(0, 0, 0)
+    local predictionFactor = 0.14
+    return adjustedPos + (velocity * predictionFactor)
+end
+
+local function isTargetNotInsideWall(myRoot, targetChar, targetPos)
+    if not myRoot or not targetChar or not targetPos then return false end
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = {LocalPlayer.Character, targetChar}
+    rayParams.IgnoreWater = true
+
+    local origin = myRoot.Position
+    local result = Workspace:Raycast(origin, targetPos - origin, rayParams)
+    return result == nil
+end
+
+local lastShotTime = 0
+local SHOT_COOLDOWN = 2.5
+
+local function fireAutoShootOnce()
+    if not RevolverRemote or (tick() - lastShotTime < SHOT_COOLDOWN) then return false end
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local myGun = myChar and myChar:FindFirstChildWhichIsA("Tool")
+    if not (myGun and myRoot) then return false end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if isMurderer(player) then
+            local targetChar = player.Character
+            local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+            local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+
+            if targetRoot and targetHum and targetHum.Health > 0 then
+                local targetPosition = getTargetAimPosition(targetChar, targetRoot)
+                if targetPosition and isTargetNotInsideWall(myRoot, targetChar, targetPosition) then
+                    lastShotTime = tick()
+                    pcall(function()
+                        RevolverRemote:FireServer(table.unpack({
+                            [1] = myGun,
+                            [2] = targetPosition,
+                        }))
+                    end)
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- AutoShoot Button Input
+local isLocked = false
+local isDragging = false
+local movedWhileDragging = false
+local dragStart, startPos
+local holdStartTime = nil
+local holdConnection = nil
+local lockTriggeredThisHold = false
+
+local function pulseShootButton()
+    tweenProp(AutoShootBtn, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        BackgroundColor3 = COL_BTN_ON,
+    })
+    task.delay(0.16, function()
+        tweenProp(AutoShootBtn, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = isLocked and Color3.fromRGB(70, 74, 86) or COL_BG,
+        })
+    end)
+end
+
+AutoShootBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        movedWhileDragging = false
+        lockTriggeredThisHold = false
+
+        if not isLocked then
+            isDragging = true
+            dragStart = input.Position
+            startPos = AutoShootBtn.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    isDragging = false
+                end
+            end)
+        end
+
+        holdStartTime = tick()
+        if holdConnection then holdConnection:Disconnect() end
+        holdConnection = RunService.RenderStepped:Connect(function()
+            if not holdStartTime then return end
+            local elapsed = tick() - holdStartTime
+            if elapsed >= 3 then
+                isLocked = not isLocked
+                isDragging = false
+                lockTriggeredThisHold = true
+                local lockInfo = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                if isLocked then
+                    tweenProp(AutoShootBtn, lockInfo, { BackgroundColor3 = Color3.fromRGB(70, 74, 86) })
+                    tweenProp(shootStroke, lockInfo, { Color = COL_BORDER_ON, Transparency = 0.12 })
+                    AutoShootBtn.Text = "Locked"
+                else
+                    tweenProp(AutoShootBtn, lockInfo, { BackgroundColor3 = COL_BG })
+                    tweenProp(shootStroke, lockInfo, { Color = COL_BORDER, Transparency = 0.45 })
+                    AutoShootBtn.Text = "Shoot"
+                end
+                holdStartTime = nil
+                holdConnection:Disconnect()
+                holdConnection = nil
+            else
+                local left = math.ceil(3 - elapsed)
+                AutoShootBtn.Text = left .. "s"
+            end
+        end)
+    end
+end)
+
+AutoShootBtn.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local wasLocking = lockTriggeredThisHold
+        local wasDrag = movedWhileDragging
+        isDragging = false
+
+        if holdStartTime then
+            holdStartTime = nil
+            if holdConnection then
+                holdConnection:Disconnect()
+                holdConnection = nil
+            end
+            AutoShootBtn.Text = isLocked and "Locked" or "Shoot"
+        end
+
+        if not wasLocking and not wasDrag then
+            fireAutoShootOnce()
+            pulseShootButton()
+        end
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if isDragging and not isLocked and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        if delta.Magnitude > 6 then
+            movedWhileDragging = true
+        end
+        AutoShootBtn.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- 5. Line ESP / Tracers (Only for Killer)
+--------------------------------------------------------------------------------
+local activeTracers = {}
+
+local function createTracer(player)
+    if not Drawing then return end
+    local line = Drawing.new("Line")
+    line.Visible = false
+    line.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+    line.Color = Color3.fromRGB(255, 50, 50)
+    line.Thickness = 1.5
+    line.Transparency = 0.8
+    activeTracers[player] = line
+end
+
+local function removeTracer(player)
+    if activeTracers[player] then
+        activeTracers[player]:Remove()
+        activeTracers[player] = nil
+    end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+    if p ~= LocalPlayer then createTracer(p) end
+end
+Players.PlayerAdded:Connect(function(p)
+    if p ~= LocalPlayer then createTracer(p) end
+end)
+Players.PlayerRemoving:Connect(removeTracer)
+
+RunService.RenderStepped:Connect(function()
+    local screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+    local isSheriffOrHasGun = hasLocalGun()
+
+    for p, line in pairs(activeTracers) do
+        local char = p.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if isSheriffOrHasGun and isMurderer(p) and char and root and char:FindFirstChildOfClass("Humanoid") and char.Humanoid.Health > 0 then
+            local vector, onScreen = Camera:WorldToViewportPoint(root.Position)
+            if onScreen then
+                line.From = screenCenter
+                line.To = Vector2.new(vector.X, vector.Y)
+                line.Color = Color3.fromRGB(255, 50, 50)
+                line.Visible = true
+            else
+                line.Visible = false
+            end
+        else
+            line.Visible = false
+        end
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- 6. Soft Outline ESP
+--------------------------------------------------------------------------------
+local function setupESP(character, player)
+    if player == LocalPlayer then return end
+    if character:FindFirstChild("ScriptESP") then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ScriptESP"
+    highlight.Adornee = character
+    highlight.FillTransparency = 0.92
+    highlight.OutlineTransparency = 0.25
+    highlight.Parent = character
+
+    task.spawn(function()
+        while character and character.Parent do
+            local role = player:GetAttribute("Role") or (player.Team and player.Team.Name) or ""
+            local hasRedTool, hasBlueTool = checkInventoryForRole(player, character)
+
+            if role == "Killer" or role == "Murderer" or role == "Murder" or hasRedTool then
+                highlight.FillColor = Color3.fromRGB(255, 90, 90)
+                highlight.OutlineColor = Color3.fromRGB(255, 55, 55)
+            elseif role == "Investigator" or role == "Sheriff" or hasBlueTool then
+                highlight.FillColor = Color3.fromRGB(90, 170, 255)
+                highlight.OutlineColor = Color3.fromRGB(60, 145, 255)
+            else
+                highlight.FillColor = Color3.fromRGB(245, 245, 250)
+                highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+            end
+            task.wait(0.5)
+        end
+    end)
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        player.CharacterAdded:Connect(function(char) setupESP(char, player) end)
+        if player.Character then setupESP(player.Character, player) end
+    end
+end
+
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(char) setupESP(char, player) end)
+end)
+
+--------------------------------------------------------------------------------
+-- 7. Auto Get Coins / Ghosts & Multi-Touch Vote Parts
+--------------------------------------------------------------------------------
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if getCoinsEnabled then
+            local myChar = LocalPlayer.Character
+            if myChar and myChar:FindFirstChild("HumanoidRootPart") then
+                local hrp = myChar.HumanoidRootPart
+                local targetFolders = {
+                    Workspace:FindFirstChild("Coins"),
+                    Workspace:FindFirstChild("Ghosts"),
+                    Workspace:FindFirstChild("Ghost")
+                }
+
+                for _, folder in ipairs(targetFolders) do
+                    if folder then
+                        for _, item in ipairs(folder:GetDescendants()) do
+                            local touchPart = item:IsA("BasePart") and item or (item:IsA("Model") and item.PrimaryPart) or item:FindFirstChildWhichIsA("BasePart")
+                            if touchPart then
+                                pcall(function()
+                                    for i = 1, 5 do
+                                        firetouchinterest(hrp, touchPart, 0)
+                                        firetouchinterest(hrp, touchPart, 1)
+                                    end
+                                end)
+                            end
+                        end
+                    end
+                end
+
+                for _, obj in ipairs(Workspace:GetDescendants()) do
+                    if obj.Name:lower():find("votepart") or obj.Name:lower():find("vote") then
+                        local touchPart = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
+                        if touchPart then
+                            pcall(function()
+                                for i = 1, 5 do
+                                    firetouchinterest(hrp, touchPart, 0)
+                                    firetouchinterest(hrp, touchPart, 1)
+                                end
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- 8. Dropped Sheriff Gun Highlight & Prompt ("Do you want to receive *droppedgun?*")
+--------------------------------------------------------------------------------
+local promptedGuns = {}
+
+local function getGunTouchPart(obj)
+    if obj:IsA("BasePart") then return obj end
+    return obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart")
+end
+
+local function collectDroppedGun(obj)
+    local myChar = LocalPlayer.Character
+    local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local handle = getGunTouchPart(obj)
+    if hrp and handle then
+        pcall(function()
+            firetouchinterest(hrp, handle, 0)
+            firetouchinterest(hrp, handle, 1)
+        end)
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.15)
+        for _, obj in ipairs(Workspace:GetChildren()) do
+            local nameLower = obj.Name:lower()
+            if nameLower:find("gun") or nameLower:find("drop") or nameLower:find("revolver") then
+                if not obj:FindFirstChild("DroppedGunHighlight") then
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "DroppedGunHighlight"
+                    hl.Adornee = obj
+                    hl.FillColor = Color3.fromRGB(0, 120, 255)
+                    hl.OutlineColor = Color3.fromRGB(150, 200, 255)
+                    hl.FillTransparency = 0.75
+                    hl.OutlineTransparency = 0.25
+                    hl.Parent = obj
+                end
+
+                if not promptedGuns[obj] and not promptBusy then
+                    promptedGuns[obj] = true
+                    showPrompt(
+                        "Do you want to receive *droppedgun?*",
+                        "Yes",
+                        "No",
+                        function(accepted)
+                            if accepted then
+                                collectDroppedGun(obj)
+                            end
+                        end
+                    )
+                end
+            end
+        end
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- 9. Rainbow Ragdoll ESP
+--------------------------------------------------------------------------------
+local function setupRagdollRainbow(char)
+    local hum = char:WaitForChild("Humanoid", 5)
+    if hum then
+        hum.Died:Connect(function()
+            task.wait(0.5)
+            if char and not char:FindFirstChild("RainbowRagdollHighlight") then
+                local hl = Instance.new("Highlight")
+                hl.Name = "RainbowRagdollHighlight"
+                hl.Adornee = char
+                hl.FillTransparency = 0.82
+                hl.OutlineTransparency = 0.2
+                hl.Parent = char
+
+                task.spawn(function()
+                    while hl and hl.Parent do
+                        local t = tick() * 2
+                        hl.FillColor = Color3.fromHSV((t % 5) / 5, 1, 1)
+                        hl.OutlineColor = Color3.fromHSV(((t + 0.5) % 5) / 5, 1, 1)
+                        task.wait(0.1)
+                    end
+                end)
+            end
+        end)
+    end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+    p.CharacterAdded:Connect(setupRagdollRainbow)
+    if p.Character then setupRagdollRainbow(p.Character) end
+end
+Players.PlayerAdded:Connect(function(p)
+    p.CharacterAdded:Connect(setupRagdollRainbow)
+end)
+
+--------------------------------------------------------------------------------
+-- 10. Event Notifications
+--------------------------------------------------------------------------------
+if GameEvent and GameEvent:IsA("RemoteEvent") then
+    GameEvent.OnClientEvent:Connect(function(...)
+        local args = {...}
+        local data = args[2] or args[1]
+        if type(data) == "table" and data.PlayersInGame then
+            for pName, role in pairs(data.PlayersInGame) do
+                local cleanName = pName:gsub(" %*me%*", "")
+                local targetPlayer = Players:FindFirstChild(cleanName)
+                if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("Head") then
+                    showOverheadRole(targetPlayer.Character.Head, cleanName, role)
+                end
+            end
+        end
+    end)
+end
