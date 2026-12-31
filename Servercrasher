@@ -1,0 +1,462 @@
+-- Services
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Remotes
+local Events = ReplicatedStorage:WaitForChild("Events", 5)
+local EquipRemote = Events and Events:FindFirstChild("Equip")
+
+-- Palette (Matches AlaVuela Charcoal UI)
+local COL_BG = Color3.fromRGB(28, 28, 30)
+local COL_BTN_OFF = Color3.fromRGB(44, 44, 48)
+local COL_BTN_ON = Color3.fromRGB(82, 82, 90)
+local COL_BORDER = Color3.fromRGB(90, 90, 96)
+local COL_BORDER_ON = Color3.fromRGB(190, 190, 200)
+local COL_TEXT_BRIGHT = Color3.fromRGB(245, 245, 248)
+local COL_TEXT_DIM = Color3.fromRGB(215, 215, 222)
+local COL_DOT_OFF = Color3.fromRGB(115, 115, 125)
+local COL_DOT_ON = Color3.fromRGB(245, 245, 250)
+
+-- Batches (Exact names & categories from your 1st-4th batches)
+local BATCHES = {
+	-- 1st batch (Outfits)
+	{ "Frozen Shadow 🥶", "Outfit" },
+	{ "Spiderman 🕷️", "Outfit" },
+	{ "Purple Void 💜", "Outfit" },
+	{ "Dark Monarch 🕶", "Outfit" },
+	{ "Celestial Ice ☄", "Outfit" },
+	{ "Mystic Fox 🦊", "Outfit" },
+	{ "Sammy", "Outfit" },
+	{ "Crystal Princess 👑", "Outfit" },
+	{ "Dark Phantom 🖤", "Outfit" },
+
+	-- 2nd batch (Effects)
+	{ "Red Trail", "Effect" },
+	{ "Coins", "Effect" },
+	{ "Witch Ghost", "Effect" },
+	{ "Flowers", "Effect" },
+	{ "Electric", "Effect" },
+	{ "Aura", "Effect" },
+	{ "Frost", "Effect" },
+
+	-- 3rd batch (Knives + Effects)
+	{ "Aurora Knife", "Knife" },
+	{ "Christmas Tree Sword", "Knife" },
+	{ "Snowflakes Knife", "Knife" },
+	{ "Pixel Knife", "Knife" },
+	{ "Black Knife", "Knife" },
+	{ "Pink Knife", "Knife" },
+	{ "Yellow Knife", "Knife" },
+	{ "Red Trail", "Effect" },
+	{ "Coins", "Effect" },
+	{ "Witch Ghost", "Effect" },
+	{ "Red Trail", "Effect" },
+	{ "Aura", "Effect" },
+	{ "Frost", "Effect" },
+
+	-- 4th batch (Revolvers + Knives)
+	{ "Candyshot", "Revolver" },
+	{ "Midnight Howl Gun", "Revolver" },
+	{ "Frost Dragon Gun", "Revolver" },
+	{ "Fire Laser", "Revolver" },
+	{ "Ghostly Gun", "Revolver" },
+	{ "Demon Gun", "Revolver" },
+	{ "Witch's Blaster", "Revolver" },
+	{ "Lion Gun", "Revolver" },
+	{ "Kingy Gun", "Revolver" },
+	{ "Aurora Knife", "Knife" },
+	{ "Christmas Tree Sword", "Knife" },
+	{ "Kingy Gun", "Revolver" },
+	{ "Pixel Knife", "Knife" },
+	{ "Christmas Tree Sword", "Knife" },
+	{ "Snowflakes Knife", "Knife" },
+	{ "Yellow Knife", "Knife" },
+}
+
+-- ScreenGui
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ServerLaggerGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+
+local function addCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = parent
+	return c
+end
+
+local function addStroke(parent, color, transparency, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or COL_BORDER
+	s.Transparency = transparency or 0.55
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function tweenProp(obj, info, props)
+	local t = TweenService:Create(obj, info, props)
+	t:Play()
+	return t
+end
+
+-- Status Banner
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(0, 240, 0, 28)
+StatusLabel.Position = UDim2.new(0.5, -120, 0.08, 0)
+StatusLabel.BackgroundColor3 = COL_BG
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.TextColor3 = COL_TEXT_BRIGHT
+StatusLabel.TextTransparency = 1
+StatusLabel.TextSize = 11
+StatusLabel.Font = Enum.Font.GothamSemibold
+StatusLabel.Text = ""
+StatusLabel.Visible = false
+StatusLabel.Parent = ScreenGui
+addCorner(StatusLabel, 7)
+local statusStroke = addStroke(StatusLabel, COL_BORDER_ON, 1, 1)
+
+local statusToken = 0
+local function showStatus(text, duration)
+	statusToken += 1
+	local current = statusToken
+	StatusLabel.Text = text
+	StatusLabel.Visible = true
+	StatusLabel.Position = UDim2.new(0.5, -120, 0.062, 0)
+
+	tweenProp(StatusLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, -120, 0.08, 0),
+		BackgroundTransparency = 0.14,
+		TextTransparency = 0,
+	})
+	tweenProp(statusStroke, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Transparency = 0.4,
+	})
+
+	task.delay(duration or 2.8, function()
+		if current ~= statusToken then return end
+		local out = tweenProp(StatusLabel, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+			Position = UDim2.new(0.5, -120, 0.062, 0),
+			BackgroundTransparency = 1,
+			TextTransparency = 1,
+		})
+		tweenProp(statusStroke, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+			Transparency = 1,
+		})
+		out.Completed:Connect(function()
+			if current == statusToken then
+				StatusLabel.Visible = false
+			end
+		end)
+	end)
+end
+
+-- Confirmation Notification Card
+local ConfirmFrame = Instance.new("Frame")
+ConfirmFrame.Name = "ConfirmCard"
+ConfirmFrame.Size = UDim2.new(0, 272, 0, 96)
+ConfirmFrame.Position = UDim2.new(0.5, -136, 0.16, 0)
+ConfirmFrame.BackgroundColor3 = COL_BG
+ConfirmFrame.BackgroundTransparency = 1
+ConfirmFrame.Visible = false
+ConfirmFrame.Parent = ScreenGui
+addCorner(ConfirmFrame, 8)
+local confirmStroke = addStroke(ConfirmFrame, COL_BORDER_ON, 1, 1)
+
+local ConfirmTitle = Instance.new("TextLabel")
+ConfirmTitle.Size = UDim2.new(1, -16, 0, 22)
+ConfirmTitle.Position = UDim2.new(0, 8, 0, 6)
+ConfirmTitle.BackgroundTransparency = 1
+ConfirmTitle.TextColor3 = COL_TEXT_BRIGHT
+ConfirmTitle.TextTransparency = 1
+ConfirmTitle.TextSize = 11
+ConfirmTitle.Font = Enum.Font.GothamBold
+ConfirmTitle.Text = "Do you wish to proceed?"
+ConfirmTitle.Parent = ConfirmFrame
+
+local ConfirmDesc = Instance.new("TextLabel")
+ConfirmDesc.Size = UDim2.new(1, -16, 0, 34)
+ConfirmDesc.Position = UDim2.new(0, 8, 0, 28)
+ConfirmDesc.BackgroundTransparency = 1
+ConfirmDesc.TextColor3 = COL_TEXT_DIM
+ConfirmDesc.TextTransparency = 1
+ConfirmDesc.TextSize = 10
+ConfirmDesc.Font = Enum.Font.GothamMedium
+ConfirmDesc.TextWrapped = true
+ConfirmDesc.Text = "It will run for 3 mins before self forcing itself to stop."
+ConfirmDesc.Parent = ConfirmFrame
+
+local YesBtn = Instance.new("TextButton")
+YesBtn.Size = UDim2.new(0.45, -6, 0, 22)
+YesBtn.Position = UDim2.new(0.04, 0, 1, -28)
+YesBtn.BackgroundColor3 = COL_BTN_ON
+YesBtn.BackgroundTransparency = 1
+YesBtn.TextColor3 = COL_TEXT_BRIGHT
+YesBtn.TextTransparency = 1
+YesBtn.TextSize = 10
+YesBtn.Font = Enum.Font.GothamBold
+YesBtn.Text = "Yes"
+YesBtn.AutoButtonColor = false
+YesBtn.Parent = ConfirmFrame
+addCorner(YesBtn, 6)
+
+local NoBtn = Instance.new("TextButton")
+NoBtn.Size = UDim2.new(0.45, -6, 0, 22)
+NoBtn.Position = UDim2.new(0.51, 0, 1, -28)
+NoBtn.BackgroundColor3 = COL_BTN_OFF
+NoBtn.BackgroundTransparency = 1
+NoBtn.TextColor3 = COL_TEXT_DIM
+NoBtn.TextTransparency = 1
+NoBtn.TextSize = 10
+NoBtn.Font = Enum.Font.GothamBold
+NoBtn.Text = "No"
+NoBtn.AutoButtonColor = false
+NoBtn.Parent = ConfirmFrame
+addCorner(NoBtn, 6)
+
+local confirmCallback = nil
+local confirmOpen = false
+
+local function hideConfirm()
+	confirmCallback = nil
+	local info = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+	tweenProp(ConfirmFrame, info, { BackgroundTransparency = 1 })
+	tweenProp(confirmStroke, info, { Transparency = 1 })
+	tweenProp(ConfirmTitle, info, { TextTransparency = 1 })
+	tweenProp(ConfirmDesc, info, { TextTransparency = 1 })
+	tweenProp(YesBtn, info, { BackgroundTransparency = 1, TextTransparency = 1 })
+	local out = tweenProp(NoBtn, info, { BackgroundTransparency = 1, TextTransparency = 1 })
+	out.Completed:Connect(function()
+		if not confirmCallback then
+			ConfirmFrame.Visible = false
+			confirmOpen = false
+		end
+	end)
+end
+
+local function showConfirm(callback)
+	if confirmOpen then return end
+	confirmOpen = true
+	confirmCallback = callback
+	ConfirmFrame.Visible = true
+
+	local info = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	tweenProp(ConfirmFrame, info, { BackgroundTransparency = 0.12 })
+	tweenProp(confirmStroke, info, { Transparency = 0.35 })
+	tweenProp(ConfirmTitle, info, { TextTransparency = 0 })
+	tweenProp(ConfirmDesc, info, { TextTransparency = 0 })
+	tweenProp(YesBtn, info, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+	tweenProp(NoBtn, info, { BackgroundTransparency = 0.16, TextTransparency = 0 })
+end
+
+-- Main Compact Panel ("Server Lagger")
+local PANEL_WIDTH = 152
+local HEADER_HEIGHT = 24
+local FULL_HEIGHT = 64
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "ServerLaggerFrame"
+MainFrame.Size = UDim2.new(0, PANEL_WIDTH, 0, FULL_HEIGHT)
+MainFrame.Position = UDim2.new(0.03, 0, 0.45, 0)
+MainFrame.BackgroundColor3 = COL_BG
+MainFrame.BackgroundTransparency = 1
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+addCorner(MainFrame, 9)
+local mainStroke = addStroke(MainFrame, COL_BORDER, 1, 1)
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, HEADER_HEIGHT)
+TitleBar.BackgroundTransparency = 1
+TitleBar.Parent = MainFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -28, 1, 0)
+Title.Position = UDim2.new(0, 8, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "Server Lagger"
+Title.TextColor3 = COL_TEXT_BRIGHT
+Title.TextTransparency = 1
+Title.TextSize = 11
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 18, 0, 18)
+MinimizeBtn.Position = UDim2.new(1, -21, 0.5, -9)
+MinimizeBtn.BackgroundColor3 = COL_BTN_OFF
+MinimizeBtn.BackgroundTransparency = 1
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = COL_TEXT_BRIGHT
+MinimizeBtn.TextTransparency = 1
+MinimizeBtn.TextSize = 12
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.AutoButtonColor = false
+MinimizeBtn.Parent = TitleBar
+addCorner(MinimizeBtn, 5)
+
+local Divider = Instance.new("Frame")
+Divider.Size = UDim2.new(1, -12, 0, 1)
+Divider.Position = UDim2.new(0, 6, 0, HEADER_HEIGHT)
+Divider.BackgroundColor3 = COL_BORDER
+Divider.BackgroundTransparency = 1
+Divider.BorderSizePixel = 0
+Divider.Parent = MainFrame
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(1, -12, 0, 24)
+ToggleBtn.Position = UDim2.new(0, 6, 0, HEADER_HEIGHT + 8)
+ToggleBtn.BackgroundColor3 = COL_BTN_OFF
+ToggleBtn.BackgroundTransparency = 1
+ToggleBtn.TextColor3 = COL_TEXT_DIM
+ToggleBtn.TextTransparency = 1
+ToggleBtn.TextSize = 10
+ToggleBtn.Font = Enum.Font.GothamMedium
+ToggleBtn.Text = "Turn On"
+ToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+ToggleBtn.AutoButtonColor = false
+ToggleBtn.Parent = MainFrame
+addCorner(ToggleBtn, 6)
+local toggleStroke = addStroke(ToggleBtn, COL_BORDER, 1, 1)
+
+local pad = Instance.new("UIPadding")
+pad.PaddingLeft = UDim.new(0, 8)
+pad.Parent = ToggleBtn
+
+local dot = Instance.new("Frame")
+dot.Size = UDim2.new(0, 6, 0, 6)
+dot.Position = UDim2.new(1, -12, 0.5, -3)
+dot.BackgroundColor3 = COL_DOT_OFF
+dot.BackgroundTransparency = 1
+dot.BorderSizePixel = 0
+dot.Parent = ToggleBtn
+addCorner(dot, 3)
+
+-- State & 3-Minute Self-Stop Loop
+local laggerActive = false
+local runId = 0
+
+local function setToggleVisual(active)
+	local ti = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	if active then
+		ToggleBtn.Text = "Turn Off"
+		tweenProp(ToggleBtn, ti, { BackgroundColor3 = COL_BTN_ON, BackgroundTransparency = 0.08, TextColor3 = COL_TEXT_BRIGHT })
+		tweenProp(toggleStroke, ti, { Color = COL_BORDER_ON, Transparency = 0.2 })
+		tweenProp(dot, ti, { BackgroundColor3 = COL_DOT_ON, Transparency = 0 })
+	else
+		ToggleBtn.Text = "Turn On"
+		tweenProp(ToggleBtn, ti, { BackgroundColor3 = COL_BTN_OFF, BackgroundTransparency = 0.12, TextColor3 = COL_TEXT_DIM })
+		tweenProp(toggleStroke, ti, { Color = COL_BORDER, Transparency = 0.65 })
+		tweenProp(dot, ti, { BackgroundColor3 = COL_DOT_OFF, Transparency = 0.15 })
+	end
+end
+
+local function stopLagger(reason)
+	runId += 1
+	laggerActive = false
+	setToggleVisual(false)
+	showStatus(reason or "Server Lagger stopped.", 2.5)
+end
+
+local function startLagger()
+	if not EquipRemote then
+		showStatus("Equip remote not found.", 2.5)
+		return
+	end
+
+	runId += 1
+	local currentRun = runId
+	laggerActive = true
+	setToggleVisual(true)
+	showStatus("Server Lagger active (3m limit).", 2.5)
+
+	local endTime = os.clock() + 180 -- 3 minutes
+
+	task.spawn(function()
+		while laggerActive and currentRun == runId and os.clock() < endTime do
+			for i = 1, #BATCHES do
+				if not laggerActive or currentRun ~= runId or os.clock() >= endTime then
+					break
+				end
+				local entry = BATCHES[i]
+				pcall(function()
+					EquipRemote:FireServer(table.unpack({
+						[1] = entry[1],
+						[2] = entry[2],
+					}))
+				end)
+			end
+			task.wait(0.02)
+		end
+
+		if currentRun == runId and laggerActive then
+			stopLagger("3m limit reached: forced stop.")
+		end
+	end)
+end
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	if laggerActive then
+		stopLagger("Server Lagger stopped.")
+		return
+	end
+
+	showConfirm(function(confirmed)
+		if confirmed then
+			startLagger()
+		end
+	end)
+end)
+
+YesBtn.MouseButton1Click:Connect(function()
+	local cb = confirmCallback
+	hideConfirm()
+	if cb then task.spawn(cb, true) end
+end)
+
+NoBtn.MouseButton1Click:Connect(function()
+	local cb = confirmCallback
+	hideConfirm()
+	if cb then task.spawn(cb, false) end
+end)
+
+-- Minimize
+local isMinimized = false
+MinimizeBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	MinimizeBtn.Text = isMinimized and "+" or "-"
+	local info = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+	if isMinimized then
+		ToggleBtn.Visible = false
+		tweenProp(Divider, info, { BackgroundTransparency = 1 })
+		tweenProp(MainFrame, info, { Size = UDim2.new(0, PANEL_WIDTH, 0, HEADER_HEIGHT) })
+	else
+		ToggleBtn.Visible = true
+		tweenProp(MainFrame, info, { Size = UDim2.new(0, PANEL_WIDTH, 0, FULL_HEIGHT) })
+		tweenProp(Divider, info, { BackgroundTransparency = 0.6 })
+	end
+end)
+
+-- Startup Fade-In
+task.spawn(function()
+	local fadeIn = TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	tweenProp(MainFrame, fadeIn, { BackgroundTransparency = 0.1 })
+	tweenProp(mainStroke, fadeIn, { Transparency = 0.45 })
+	tweenProp(Title, fadeIn, { TextTransparency = 0 })
+	tweenProp(MinimizeBtn, fadeIn, { BackgroundTransparency = 0.18, TextTransparency = 0 })
+	tweenProp(Divider, fadeIn, { BackgroundTransparency = 0.6 })
+	tweenProp(ToggleBtn, fadeIn, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+	tweenProp(toggleStroke, fadeIn, { Transparency = 0.65 })
+	tweenProp(dot, fadeIn, { BackgroundTransparency = 0.15 })
+end)
