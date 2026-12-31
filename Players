@@ -1,0 +1,480 @@
+-- Services
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+
+--------------------------------------------------------------------------------
+-- Palette (Matches AlaVuela Charcoal UI)
+--------------------------------------------------------------------------------
+local COL_BG = Color3.fromRGB(28, 28, 30)
+local COL_CARD = Color3.fromRGB(36, 36, 40)
+local COL_ROW = Color3.fromRGB(44, 44, 48)
+local COL_ROW_ACTIVE = Color3.fromRGB(76, 76, 86)
+local COL_BORDER = Color3.fromRGB(90, 90, 96)
+local COL_BORDER_ON = Color3.fromRGB(190, 190, 200)
+local COL_TEXT_BRIGHT = Color3.fromRGB(245, 245, 248)
+local COL_TEXT_DIM = Color3.fromRGB(205, 205, 214)
+local COL_TEXT_MUTED = Color3.fromRGB(150, 150, 162)
+
+local function addCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = parent
+	return c
+end
+
+local function addStroke(parent, color, transparency, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or COL_BORDER
+	s.Transparency = transparency or 0.55
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function tweenProp(obj, info, props)
+	local t = TweenService:Create(obj, info, props)
+	t:Play()
+	return t
+end
+
+--------------------------------------------------------------------------------
+-- Data Helpers (Workspace Players, Equips Folder, Coins)
+--------------------------------------------------------------------------------
+local function getWorkspacePlayerEntry(player)
+	local wsPlayers = Workspace:FindFirstChild("Players")
+	if not wsPlayers then return nil end
+
+	local direct = wsPlayers:FindFirstChild(player.Name)
+	if direct then return direct end
+
+	for _, child in ipairs(wsPlayers:GetChildren()) do
+		if child.Name:lower() == player.Name:lower() or child:GetAttribute("UserId") == player.UserId then
+			return child
+		end
+	end
+	return nil
+end
+
+local function collectFolderNames(folder)
+	if not folder then return {} end
+	local names = {}
+	for _, child in ipairs(folder:GetChildren()) do
+		table.insert(names, child.Name)
+	end
+	table.sort(names)
+	return names
+end
+
+local function findEquipsFolder(player, wsEntry)
+	local candidates = {}
+	if wsEntry then
+		table.insert(candidates, wsEntry:FindFirstChild("Equips"))
+		table.insert(candidates, wsEntry:FindFirstChild("Equip"))
+	end
+	table.insert(candidates, player:FindFirstChild("Equips"))
+	if player.Character then
+		table.insert(candidates, player.Character:FindFirstChild("Equips"))
+	end
+
+	for _, folder in ipairs(candidates) do
+		if folder and folder:IsA("Folder") then
+			return folder
+		end
+	end
+	return nil
+end
+
+local function findCoinsValue(player, wsEntry)
+	local searchRoots = {}
+	if wsEntry then table.insert(searchRoots, wsEntry) end
+	table.insert(searchRoots, player:FindFirstChild("leaderstats"))
+	table.insert(searchRoots, player)
+
+	for _, root in ipairs(searchRoots) do
+		if root then
+			for _, obj in ipairs(root:GetDescendants()) do
+				if (obj:IsA("IntValue") or obj:IsA("NumberValue")) and obj.Name:lower():find("coin") then
+					return obj.Value
+				end
+			end
+		end
+	end
+
+	for _, attrName in ipairs({ "Coins", "coins", "Coin" }) do
+		local attr = (wsEntry and wsEntry:GetAttribute(attrName)) or player:GetAttribute(attrName)
+		if typeof(attr) == "number" then
+			return attr
+		end
+	end
+
+	return 0
+end
+
+local function getHeadshotUrl(userId)
+	local ok, url = pcall(function()
+		return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+	end)
+	if ok and url then
+		return url
+	end
+	return "rbxthumb://type=AvatarHeadShot&id=" .. tostring(userId) .. "&w=150&h=150"
+end
+
+--------------------------------------------------------------------------------
+-- ScreenGui & Main Window ("Players Tab")
+--------------------------------------------------------------------------------
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "PlayersTabGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "PlayersTabWindow"
+MainFrame.Size = UDim2.new(0, 390, 0, 260)
+MainFrame.Position = UDim2.new(0.5, -195, 0.5, -130)
+MainFrame.BackgroundColor3 = COL_BG
+MainFrame.BackgroundTransparency = 0.08
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+addCorner(MainFrame, 10)
+addStroke(MainFrame, COL_BORDER_ON, 0.35, 1)
+
+-- Header
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 30)
+Header.BackgroundTransparency = 1
+Header.Parent = MainFrame
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -72, 1, 0)
+TitleLabel.Position = UDim2.new(0, 12, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "Players Tab"
+TitleLabel.TextColor3 = COL_TEXT_BRIGHT
+TitleLabel.TextSize = 12
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = Header
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 22, 0, 20)
+MinBtn.Position = UDim2.new(1, -56, 0.5, -10)
+MinBtn.BackgroundColor3 = COL_ROW
+MinBtn.Text = "-"
+MinBtn.TextColor3 = COL_TEXT_BRIGHT
+MinBtn.TextSize = 12
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.AutoButtonColor = false
+MinBtn.Parent = Header
+addCorner(MinBtn, 6)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 22, 0, 20)
+CloseBtn.Position = UDim2.new(1, -30, 0.5, -10)
+CloseBtn.BackgroundColor3 = COL_ROW
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = COL_TEXT_BRIGHT
+CloseBtn.TextSize = 10
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.AutoButtonColor = false
+CloseBtn.Parent = Header
+addCorner(CloseBtn, 6)
+
+local HeaderLine = Instance.new("Frame")
+HeaderLine.Size = UDim2.new(1, -16, 0, 1)
+HeaderLine.Position = UDim2.new(0, 8, 0, 30)
+HeaderLine.BackgroundColor3 = COL_BORDER
+HeaderLine.BackgroundTransparency = 0.55
+HeaderLine.BorderSizePixel = 0
+HeaderLine.Parent = MainFrame
+
+-- Body Split: Left PFP List | Right Info Card
+local Body = Instance.new("Frame")
+Body.Size = UDim2.new(1, -16, 1, -40)
+Body.Position = UDim2.new(0, 8, 0, 36)
+Body.BackgroundTransparency = 1
+Body.Parent = MainFrame
+
+local ListPanel = Instance.new("ScrollingFrame")
+ListPanel.Size = UDim2.new(0, 132, 1, 0)
+ListPanel.BackgroundColor3 = COL_CARD
+ListPanel.BackgroundTransparency = 0.25
+ListPanel.BorderSizePixel = 0
+ListPanel.ScrollBarThickness = 3
+ListPanel.CanvasSize = UDim2.new(0, 0, 0, 0)
+ListPanel.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ListPanel.Parent = Body
+addCorner(ListPanel, 8)
+addStroke(ListPanel, COL_BORDER, 0.65, 1)
+
+local ListLayout = Instance.new("UIListLayout")
+ListLayout.Padding = UDim.new(0, 5)
+ListLayout.SortOrder = Enum.SortOrder.Name
+ListLayout.Parent = ListPanel
+
+local ListPad = Instance.new("UIPadding")
+ListPad.PaddingTop = UDim.new(0, 6)
+ListPad.PaddingBottom = UDim.new(0, 6)
+ListPad.PaddingLeft = UDim.new(0, 6)
+ListPad.PaddingRight = UDim.new(0, 6)
+ListPad.Parent = ListPanel
+
+local InfoPanel = Instance.new("Frame")
+InfoPanel.Size = UDim2.new(1, -140, 1, 0)
+InfoPanel.Position = UDim2.new(0, 140, 0, 0)
+InfoPanel.BackgroundColor3 = COL_CARD
+InfoPanel.BackgroundTransparency = 0.2
+InfoPanel.BorderSizePixel = 0
+InfoPanel.Parent = Body
+addCorner(InfoPanel, 8)
+addStroke(InfoPanel, COL_BORDER, 0.6, 1)
+
+local InfoAvatar = Instance.new("ImageLabel")
+InfoAvatar.Size = UDim2.new(0, 52, 0, 52)
+InfoAvatar.Position = UDim2.new(0, 10, 0, 10)
+InfoAvatar.BackgroundColor3 = COL_ROW
+InfoAvatar.BorderSizePixel = 0
+InfoAvatar.Parent = InfoPanel
+addCorner(InfoAvatar, 999)
+addStroke(InfoAvatar, COL_BORDER_ON, 0.45, 1)
+
+local InfoName = Instance.new("TextLabel")
+InfoName.Size = UDim2.new(1, -74, 0, 20)
+InfoName.Position = UDim2.new(0, 70, 0, 12)
+InfoName.BackgroundTransparency = 1
+InfoName.Text = "Select a player"
+InfoName.TextColor3 = COL_TEXT_BRIGHT
+InfoName.TextSize = 12
+InfoName.Font = Enum.Font.GothamBold
+InfoName.TextXAlignment = Enum.TextXAlignment.Left
+InfoName.TextTruncate = Enum.TextTruncate.AtEnd
+InfoName.Parent = InfoPanel
+
+local InfoSub = Instance.new("TextLabel")
+InfoSub.Size = UDim2.new(1, -74, 0, 16)
+InfoSub.Position = UDim2.new(0, 70, 0, 32)
+InfoSub.BackgroundTransparency = 1
+InfoSub.Text = "@username"
+InfoSub.TextColor3 = COL_TEXT_MUTED
+InfoSub.TextSize = 10
+InfoSub.Font = Enum.Font.GothamMedium
+InfoSub.TextXAlignment = Enum.TextXAlignment.Left
+InfoSub.Parent = InfoPanel
+
+local CoinsBadge = Instance.new("TextLabel")
+CoinsBadge.Size = UDim2.new(1, -74, 0, 18)
+CoinsBadge.Position = UDim2.new(0, 70, 0, 48)
+CoinsBadge.BackgroundTransparency = 1
+CoinsBadge.Text = "Coins: --"
+CoinsBadge.TextColor3 = Color3.fromRGB(245, 205, 95)
+CoinsBadge.TextSize = 10.5
+CoinsBadge.Font = Enum.Font.GothamBold
+CoinsBadge.TextXAlignment = Enum.TextXAlignment.Left
+CoinsBadge.Parent = InfoPanel
+
+local WsStatusLabel = Instance.new("TextLabel")
+WsStatusLabel.Size = UDim2.new(1, -20, 0, 16)
+WsStatusLabel.Position = UDim2.new(0, 10, 0, 70)
+WsStatusLabel.BackgroundTransparency = 1
+WsStatusLabel.Text = "Workspace.Players: --"
+WsStatusLabel.TextColor3 = COL_TEXT_DIM
+WsStatusLabel.TextSize = 9.5
+WsStatusLabel.Font = Enum.Font.GothamMedium
+WsStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+WsStatusLabel.Parent = InfoPanel
+
+local EquipsTitle = Instance.new("TextLabel")
+EquipsTitle.Size = UDim2.new(1, -20, 0, 16)
+EquipsTitle.Position = UDim2.new(0, 10, 0, 90)
+EquipsTitle.BackgroundTransparency = 1
+EquipsTitle.Text = "Equips Folder"
+EquipsTitle.TextColor3 = COL_TEXT_BRIGHT
+EquipsTitle.TextSize = 10
+EquipsTitle.Font = Enum.Font.GothamBold
+EquipsTitle.TextXAlignment = Enum.TextXAlignment.Left
+EquipsTitle.Parent = InfoPanel
+
+local EquipsBox = Instance.new("ScrollingFrame")
+EquipsBox.Size = UDim2.new(1, -20, 1, -116)
+EquipsBox.Position = UDim2.new(0, 10, 0, 108)
+EquipsBox.BackgroundColor3 = COL_BG
+EquipsBox.BackgroundTransparency = 0.35
+EquipsBox.BorderSizePixel = 0
+EquipsBox.ScrollBarThickness = 3
+EquipsBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+EquipsBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+EquipsBox.Parent = InfoPanel
+addCorner(EquipsBox, 6)
+addStroke(EquipsBox, COL_BORDER, 0.7, 1)
+
+local EquipsText = Instance.new("TextLabel")
+EquipsText.Size = UDim2.new(1, -12, 0, 0)
+EquipsText.Position = UDim2.new(0, 6, 0, 6)
+EquipsText.AutomaticSize = Enum.AutomaticSize.Y
+EquipsText.BackgroundTransparency = 1
+EquipsText.Text = "Click a player PFP on the left."
+EquipsText.TextColor3 = COL_TEXT_DIM
+EquipsText.TextSize = 10
+EquipsText.Font = Enum.Font.GothamMedium
+EquipsText.TextWrapped = true
+EquipsText.TextXAlignment = Enum.TextXAlignment.Left
+EquipsText.TextYAlignment = Enum.TextYAlignment.Top
+EquipsText.Parent = EquipsBox
+
+--------------------------------------------------------------------------------
+-- Player List & Auto-Update Logic
+--------------------------------------------------------------------------------
+local selectedPlayer = nil
+local playerRows = {}
+
+local function refreshInfoPanel()
+	if not selectedPlayer or not selectedPlayer.Parent then
+		InfoName.Text = "Select a player"
+		InfoSub.Text = "@username"
+		InfoAvatar.Image = ""
+		CoinsBadge.Text = "Coins: --"
+		WsStatusLabel.Text = "Workspace.Players: --"
+		EquipsText.Text = "Click a player PFP on the left."
+		return
+	end
+
+	local wsEntry = getWorkspacePlayerEntry(selectedPlayer)
+	local equipsFolder = findEquipsFolder(selectedPlayer, wsEntry)
+	local equipItems = collectFolderNames(equipsFolder)
+	local coins = findCoinsValue(selectedPlayer, wsEntry)
+
+	InfoName.Text = selectedPlayer.DisplayName
+	InfoSub.Text = "@" .. selectedPlayer.Name .. "  |  ID: " .. tostring(selectedPlayer.UserId)
+	InfoAvatar.Image = getHeadshotUrl(selectedPlayer.UserId)
+	CoinsBadge.Text = "Coins: " .. tostring(coins)
+	WsStatusLabel.Text = wsEntry and ("Workspace.Players: Found (" .. wsEntry.Name .. ")") or "Workspace.Players: Not found"
+
+	if equipsFolder then
+		if #equipItems > 0 then
+			EquipsText.Text = "• " .. table.concat(equipItems, "\n• ")
+		else
+			EquipsText.Text = "(Equips folder is empty)"
+		end
+	else
+		EquipsText.Text = "(No Equips folder found)"
+	end
+end
+
+local function updateRowHighlights()
+	for plr, row in pairs(playerRows) do
+		local isSelected = (plr == selectedPlayer)
+		tweenProp(row, TweenInfo.new(0.16), {
+			BackgroundColor3 = isSelected and COL_ROW_ACTIVE or COL_ROW,
+		})
+	end
+end
+
+local function removePlayerRow(player)
+	local row = playerRows[player]
+	if row then
+		row:Destroy()
+		playerRows[player] = nil
+	end
+	if selectedPlayer == player then
+		selectedPlayer = nil
+		refreshInfoPanel()
+	end
+end
+
+local function createPlayerRow(player)
+	if playerRows[player] then return end
+
+	local row = Instance.new("TextButton")
+	row.Name = player.Name
+	row.Size = UDim2.new(1, 0, 0, 38)
+	row.BackgroundColor3 = COL_ROW
+	row.BackgroundTransparency = 0.12
+	row.Text = ""
+	row.AutoButtonColor = false
+	row.Parent = ListPanel
+	addCorner(row, 7)
+	addStroke(row, COL_BORDER, 0.7, 1)
+
+	local pfp = Instance.new("ImageLabel")
+	pfp.Size = UDim2.new(0, 28, 0, 28)
+	pfp.Position = UDim2.new(0, 5, 0.5, -14)
+	pfp.BackgroundColor3 = COL_BG
+	pfp.BorderSizePixel = 0
+	pfp.Image = getHeadshotUrl(player.UserId)
+	pfp.Parent = row
+	addCorner(pfp, 999)
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, -40, 1, 0)
+	nameLbl.Position = UDim2.new(0, 38, 0, 0)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Text = player.DisplayName
+	nameLbl.TextColor3 = COL_TEXT_BRIGHT
+	nameLbl.TextSize = 10
+	nameLbl.Font = Enum.Font.GothamSemibold
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLbl.Parent = row
+
+	row.MouseButton1Click:Connect(function()
+		selectedPlayer = player
+		updateRowHighlights()
+		refreshInfoPanel()
+	end)
+
+	playerRows[player] = row
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	createPlayerRow(plr)
+end
+if not selectedPlayer and LocalPlayer then
+	selectedPlayer = LocalPlayer
+	updateRowHighlights()
+	refreshInfoPanel()
+end
+
+Players.PlayerAdded:Connect(function(plr)
+	createPlayerRow(plr)
+	if not selectedPlayer then
+		selectedPlayer = plr
+		updateRowHighlights()
+		refreshInfoPanel()
+	end
+end)
+
+Players.PlayerRemoving:Connect(removePlayerRow)
+
+-- Auto-update loop for Workspace.Players, Equips folder, and Coins
+task.spawn(function()
+	while ScreenGui and ScreenGui.Parent do
+		refreshInfoPanel()
+		task.wait(0.5)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- Minimize & Close
+--------------------------------------------------------------------------------
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	MinBtn.Text = minimized and "+" or "-"
+	Body.Visible = not minimized
+	HeaderLine.Visible = not minimized
+	tweenProp(MainFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = minimized and UDim2.new(0, 390, 0, 32) or UDim2.new(0, 390, 0, 260),
+	})
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+	ScreenGui:Destroy()
+end)
