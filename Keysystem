@@ -1,0 +1,416 @@
+-- Services
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+
+--------------------------------------------------------------------------------
+-- Config (Edit these before running)
+--------------------------------------------------------------------------------
+local ALLOWED_PLACE_ID = 125364060164263
+local VALID_KEYS = {
+	["ALAVUELA-KEY-1"] = true,
+	["ALAVUELA-KEY-2"] = true,
+}
+local KEY_LINK = "https://example.com/get-key"
+
+-- Two loadstring holders (executed when key is valid)
+local LOADSTRING_HOLDER_1 = [[
+-- Holder 1: Replace with your first loadstring, e.g.:
+-- loadstring(game:HttpGet("https://example.com/script1.lua"))()
+]]
+
+local LOADSTRING_HOLDER_2 = [[
+-- Holder 2: Replace with your second loadstring, e.g.:
+-- loadstring(game:HttpGet("https://example.com/script2.lua"))()
+]]
+
+-- Game ID guard
+if game.PlaceId ~= ALLOWED_PLACE_ID then
+	warn(string.format("[AlaVuela KeySystem] Blocked: PlaceId %d does not match %d.", game.PlaceId, ALLOWED_PLACE_ID))
+	return
+end
+
+--------------------------------------------------------------------------------
+-- Palette (Matches AlaVuela Charcoal UI)
+--------------------------------------------------------------------------------
+local COL_BG = Color3.fromRGB(28, 28, 30)
+local COL_CARD = Color3.fromRGB(36, 36, 40)
+local COL_INPUT = Color3.fromRGB(44, 44, 48)
+local COL_BTN_OFF = Color3.fromRGB(48, 48, 54)
+local COL_BTN_ON = Color3.fromRGB(82, 82, 90)
+local COL_BORDER = Color3.fromRGB(90, 90, 96)
+local COL_BORDER_ON = Color3.fromRGB(190, 190, 200)
+local COL_TEXT_BRIGHT = Color3.fromRGB(245, 245, 248)
+local COL_TEXT_DIM = Color3.fromRGB(205, 205, 214)
+local COL_WARN = Color3.fromRGB(240, 185, 85)
+local COL_ERR = Color3.fromRGB(255, 95, 105)
+local COL_OK = Color3.fromRGB(115, 220, 155)
+
+local function addCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = parent
+	return c
+end
+
+local function addStroke(parent, color, transparency, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or COL_BORDER
+	s.Transparency = transparency or 0.5
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function tweenProp(obj, info, props)
+	local t = TweenService:Create(obj, info, props)
+	t:Play()
+	return t
+end
+
+local function copyToClipboard(text)
+	local fn = setclipboard or toclipboard or (syn and syn.write_clipboard)
+	if fn then
+		pcall(fn, text)
+		return true
+	end
+	return false
+end
+
+local function runLoadstringHolder(src, label)
+	if type(src) ~= "string" or src:match("^%s*$") then
+		return
+	end
+	local chunk, loadErr = loadstring(src)
+	if not chunk then
+		warn("[AlaVuela KeySystem] " .. label .. " compile error: " .. tostring(loadErr))
+		return
+	end
+	local ok, runErr = pcall(chunk)
+	if not ok then
+		warn("[AlaVuela KeySystem] " .. label .. " runtime error: " .. tostring(runErr))
+	end
+end
+
+--------------------------------------------------------------------------------
+-- ScreenGui
+--------------------------------------------------------------------------------
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AlaVuelaKeySystemGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
+
+-- Main Key Notification Card
+local KeyCard = Instance.new("Frame")
+KeyCard.Name = "KeySystemCard"
+KeyCard.Size = UDim2.new(0, 310, 0, 248)
+KeyCard.Position = UDim2.new(0.5, -155, 0.5, -124)
+KeyCard.BackgroundColor3 = COL_BG
+KeyCard.BackgroundTransparency = 1
+KeyCard.BorderSizePixel = 0
+KeyCard.Active = true
+KeyCard.Draggable = true
+KeyCard.Parent = ScreenGui
+addCorner(KeyCard, 10)
+local keyStroke = addStroke(KeyCard, COL_BORDER_ON, 1, 1)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -44, 0, 24)
+TitleLabel.Position = UDim2.new(0, 12, 0, 8)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "AlaVuela · Key System"
+TitleLabel.TextColor3 = COL_TEXT_BRIGHT
+TitleLabel.TextTransparency = 1
+TitleLabel.TextSize = 13
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = KeyCard
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Name = "CloseButton"
+CloseBtn.Size = UDim2.new(0, 24, 0, 24)
+CloseBtn.Position = UDim2.new(1, -32, 0, 8)
+CloseBtn.BackgroundColor3 = COL_BTN_OFF
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = COL_TEXT_BRIGHT
+CloseBtn.TextTransparency = 1
+CloseBtn.TextSize = 11
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.AutoButtonColor = false
+CloseBtn.Parent = KeyCard
+addCorner(CloseBtn, 6)
+local closeStroke = addStroke(CloseBtn, COL_BORDER, 1, 1)
+
+local DescLabel = Instance.new("TextLabel")
+DescLabel.Size = UDim2.new(1, -24, 0, 44)
+DescLabel.Position = UDim2.new(0, 12, 0, 36)
+DescLabel.BackgroundTransparency = 1
+DescLabel.Text = "What AlaVuela does: Adds role ESP, auto coins, trade spam, gun/throw helpers, and aura tools in simple toggles."
+DescLabel.TextColor3 = COL_TEXT_DIM
+DescLabel.TextTransparency = 1
+DescLabel.TextSize = 10
+DescLabel.Font = Enum.Font.GothamMedium
+DescLabel.TextWrapped = true
+DescLabel.TextXAlignment = Enum.TextXAlignment.Left
+DescLabel.TextYAlignment = Enum.TextYAlignment.Top
+DescLabel.Parent = KeyCard
+
+local WarnBox = Instance.new("Frame")
+WarnBox.Size = UDim2.new(1, -24, 0, 34)
+WarnBox.Position = UDim2.new(0, 12, 0, 84)
+WarnBox.BackgroundColor3 = COL_CARD
+WarnBox.BackgroundTransparency = 1
+WarnBox.BorderSizePixel = 0
+WarnBox.Parent = KeyCard
+addCorner(WarnBox, 7)
+local warnStroke = addStroke(WarnBox, COL_WARN, 1, 1)
+
+local WarnLabel = Instance.new("TextLabel")
+WarnLabel.Size = UDim2.new(1, -12, 1, 0)
+WarnLabel.Position = UDim2.new(0, 6, 0, 0)
+WarnLabel.BackgroundTransparency = 1
+WarnLabel.Text = "Caution: Third-party scripts can break rounds or risk account moderation. Use at your own risk."
+WarnLabel.TextColor3 = COL_WARN
+WarnLabel.TextTransparency = 1
+WarnLabel.TextSize = 9.5
+WarnLabel.Font = Enum.Font.GothamSemibold
+WarnLabel.TextWrapped = true
+WarnLabel.TextXAlignment = Enum.TextXAlignment.Left
+WarnLabel.Parent = WarnBox
+
+local KeyInput = Instance.new("TextBox")
+KeyInput.Size = UDim2.new(1, -24, 0, 30)
+KeyInput.Position = UDim2.new(0, 12, 0, 128)
+KeyInput.BackgroundColor3 = COL_INPUT
+KeyInput.BackgroundTransparency = 1
+KeyInput.TextColor3 = COL_TEXT_BRIGHT
+KeyInput.TextTransparency = 1
+KeyInput.PlaceholderColor3 = Color3.fromRGB(145, 145, 155)
+KeyInput.PlaceholderText = "Enter key..."
+KeyInput.Text = ""
+KeyInput.ClearTextOnFocus = false
+KeyInput.TextSize = 11
+KeyInput.Font = Enum.Font.GothamMedium
+KeyInput.Parent = KeyCard
+addCorner(KeyInput, 7)
+local inputStroke = addStroke(KeyInput, COL_BORDER, 1, 1)
+
+local SubmitBtn = Instance.new("TextButton")
+SubmitBtn.Size = UDim2.new(0.48, -14, 0, 30)
+SubmitBtn.Position = UDim2.new(0, 12, 0, 168)
+SubmitBtn.BackgroundColor3 = COL_BTN_ON
+SubmitBtn.BackgroundTransparency = 1
+SubmitBtn.Text = "Verify & Run"
+SubmitBtn.TextColor3 = COL_TEXT_BRIGHT
+SubmitBtn.TextTransparency = 1
+SubmitBtn.TextSize = 11
+SubmitBtn.Font = Enum.Font.GothamBold
+SubmitBtn.AutoButtonColor = false
+SubmitBtn.Parent = KeyCard
+addCorner(SubmitBtn, 7)
+
+local CopyLinkBtn = Instance.new("TextButton")
+CopyLinkBtn.Size = UDim2.new(0.48, -14, 0, 30)
+CopyLinkBtn.Position = UDim2.new(0.52, 2, 0, 168)
+CopyLinkBtn.BackgroundColor3 = COL_BTN_OFF
+CopyLinkBtn.BackgroundTransparency = 1
+CopyLinkBtn.Text = "Copy Link"
+CopyLinkBtn.TextColor3 = COL_TEXT_BRIGHT
+CopyLinkBtn.TextTransparency = 1
+CopyLinkBtn.TextSize = 11
+CopyLinkBtn.Font = Enum.Font.GothamBold
+CopyLinkBtn.AutoButtonColor = false
+CopyLinkBtn.Parent = KeyCard
+addCorner(CopyLinkBtn, 7)
+local copyStroke = addStroke(CopyLinkBtn, COL_BORDER, 1, 1)
+
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, -24, 0, 26)
+StatusLabel.Position = UDim2.new(0, 12, 0, 208)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = "PlaceId verified. Enter a valid key."
+StatusLabel.TextColor3 = COL_TEXT_DIM
+StatusLabel.TextTransparency = 1
+StatusLabel.TextSize = 10
+StatusLabel.Font = Enum.Font.GothamMedium
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatusLabel.Parent = KeyCard
+
+--------------------------------------------------------------------------------
+-- Exit Confirmation Modal ("Are you sure you wanna exit?")
+--------------------------------------------------------------------------------
+local ExitOverlay = Instance.new("Frame")
+ExitOverlay.Name = "ExitConfirmOverlay"
+ExitOverlay.Size = UDim2.new(1, 0, 1, 0)
+ExitOverlay.BackgroundColor3 = Color3.fromRGB(14, 14, 16)
+ExitOverlay.BackgroundTransparency = 1
+ExitOverlay.Visible = false
+ExitOverlay.ZIndex = 20
+ExitOverlay.Parent = KeyCard
+addCorner(ExitOverlay, 10)
+
+local ExitBox = Instance.new("Frame")
+ExitBox.Size = UDim2.new(0, 250, 0, 114)
+ExitBox.Position = UDim2.new(0.5, -125, 0.5, -57)
+ExitBox.BackgroundColor3 = COL_CARD
+ExitBox.BackgroundTransparency = 1
+ExitBox.ZIndex = 21
+ExitBox.Parent = ExitOverlay
+addCorner(ExitBox, 8)
+local exitStroke = addStroke(ExitBox, COL_BORDER_ON, 1, 1)
+
+local ExitText = Instance.new("TextLabel")
+ExitText.Size = UDim2.new(1, -20, 0, 48)
+ExitText.Position = UDim2.new(0, 10, 0, 12)
+ExitText.BackgroundTransparency = 1
+ExitText.Text = "Are you sure you wanna exit?"
+ExitText.TextColor3 = COL_TEXT_BRIGHT
+ExitText.TextTransparency = 1
+ExitText.TextSize = 12
+ExitText.Font = Enum.Font.GothamBold
+ExitText.TextWrapped = true
+ExitText.ZIndex = 22
+ExitText.Parent = ExitBox
+
+local ConfirmExitBtn = Instance.new("TextButton")
+ConfirmExitBtn.Size = UDim2.new(0.45, -8, 0, 28)
+ConfirmExitBtn.Position = UDim2.new(0, 12, 1, -40)
+ConfirmExitBtn.BackgroundColor3 = COL_BTN_ON
+ConfirmExitBtn.BackgroundTransparency = 1
+ConfirmExitBtn.Text = "Accept (Exit)"
+ConfirmExitBtn.TextColor3 = COL_TEXT_BRIGHT
+ConfirmExitBtn.TextTransparency = 1
+ConfirmExitBtn.TextSize = 10
+ConfirmExitBtn.Font = Enum.Font.GothamBold
+ConfirmExitBtn.AutoButtonColor = false
+ConfirmExitBtn.ZIndex = 22
+ConfirmExitBtn.Parent = ExitBox
+addCorner(ConfirmExitBtn, 6)
+
+local CancelExitBtn = Instance.new("TextButton")
+CancelExitBtn.Size = UDim2.new(0.45, -8, 0, 28)
+CancelExitBtn.Position = UDim2.new(0.52, 4, 1, -40)
+CancelExitBtn.BackgroundColor3 = COL_BTN_OFF
+CancelExitBtn.BackgroundTransparency = 1
+CancelExitBtn.Text = "Reject (Stay)"
+CancelExitBtn.TextColor3 = COL_TEXT_DIM
+CancelExitBtn.TextTransparency = 1
+CancelExitBtn.TextSize = 10
+CancelExitBtn.Font = Enum.Font.GothamBold
+CancelExitBtn.AutoButtonColor = false
+CancelExitBtn.ZIndex = 22
+CancelExitBtn.Parent = ExitBox
+addCorner(CancelExitBtn, 6)
+
+local exitPromptOpen = false
+
+local function setExitPrompt(open)
+	if open == exitPromptOpen then return end
+	exitPromptOpen = open
+	local ti = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+	if open then
+		ExitOverlay.Visible = true
+		tweenProp(ExitOverlay, ti, { BackgroundTransparency = 0.45 })
+		tweenProp(ExitBox, ti, { BackgroundTransparency = 0.06 })
+		tweenProp(exitStroke, ti, { Transparency = 0.25 })
+		tweenProp(ExitText, ti, { TextTransparency = 0 })
+		tweenProp(ConfirmExitBtn, ti, { BackgroundTransparency = 0.1, TextTransparency = 0 })
+		tweenProp(CancelExitBtn, ti, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+	else
+		local out = tweenProp(ExitOverlay, ti, { BackgroundTransparency = 1 })
+		tweenProp(ExitBox, ti, { BackgroundTransparency = 1 })
+		tweenProp(exitStroke, ti, { Transparency = 1 })
+		tweenProp(ExitText, ti, { TextTransparency = 1 })
+		tweenProp(ConfirmExitBtn, ti, { BackgroundTransparency = 1, TextTransparency = 1 })
+		tweenProp(CancelExitBtn, ti, { BackgroundTransparency = 1, TextTransparency = 1 })
+		out.Completed:Connect(function()
+			if not exitPromptOpen then
+				ExitOverlay.Visible = false
+			end
+		end)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Actions
+--------------------------------------------------------------------------------
+CloseBtn.MouseButton1Click:Connect(function()
+	setExitPrompt(true)
+end)
+
+CancelExitBtn.MouseButton1Click:Connect(function()
+	setExitPrompt(false)
+end)
+
+ConfirmExitBtn.MouseButton1Click:Connect(function()
+	setExitPrompt(false)
+	task.delay(0.18, function()
+		if ScreenGui and ScreenGui.Parent then
+			ScreenGui:Destroy()
+		end
+	end)
+end)
+
+CopyLinkBtn.MouseButton1Click:Connect(function()
+	local copied = copyToClipboard(KEY_LINK)
+	if copied then
+		StatusLabel.TextColor3 = COL_OK
+		StatusLabel.Text = "Key link copied to clipboard."
+	else
+		StatusLabel.TextColor3 = COL_WARN
+		StatusLabel.Text = "Clipboard API unavailable on this executor."
+	end
+end)
+
+local executedOnce = false
+
+SubmitBtn.MouseButton1Click:Connect(function()
+	if executedOnce then return end
+	local entered = KeyInput.Text:gsub("^%s+", ""):gsub("%s+$", "")
+	if not VALID_KEYS[entered] then
+		StatusLabel.TextColor3 = COL_ERR
+		StatusLabel.Text = "Invalid key. Check your key or copy the link."
+		return
+	end
+
+	executedOnce = true
+	StatusLabel.TextColor3 = COL_OK
+	StatusLabel.Text = "Key valid. Executing holders 1 & 2..."
+
+	task.spawn(function()
+		runLoadstringHolder(LOADSTRING_HOLDER_1, "Holder 1")
+		runLoadstringHolder(LOADSTRING_HOLDER_2, "Holder 2")
+		task.wait(0.6)
+		if ScreenGui and ScreenGui.Parent then
+			ScreenGui:Destroy()
+		end
+	end)
+end)
+
+--------------------------------------------------------------------------------
+-- Startup Fade-In
+--------------------------------------------------------------------------------
+task.spawn(function()
+	local fadeIn = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	tweenProp(KeyCard, fadeIn, { BackgroundTransparency = 0.08 })
+	tweenProp(keyStroke, fadeIn, { Transparency = 0.35 })
+	tweenProp(TitleLabel, fadeIn, { TextTransparency = 0 })
+	tweenProp(CloseBtn, fadeIn, { BackgroundTransparency = 0.15, TextTransparency = 0 })
+	tweenProp(closeStroke, fadeIn, { Transparency = 0.55 })
+	tweenProp(DescLabel, fadeIn, { TextTransparency = 0 })
+	tweenProp(WarnBox, fadeIn, { BackgroundTransparency = 0.15 })
+	tweenProp(warnStroke, fadeIn, { Transparency = 0.35 })
+	tweenProp(WarnLabel, fadeIn, { TextTransparency = 0 })
+	tweenProp(KeyInput, fadeIn, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+	tweenProp(inputStroke, fadeIn, { Transparency = 0.5 })
+	tweenProp(SubmitBtn, fadeIn, { BackgroundTransparency = 0.1, TextTransparency = 0 })
+	tweenProp(CopyLinkBtn, fadeIn, { BackgroundTransparency = 0.12, TextTransparency = 0 })
+	tweenProp(copyStroke, fadeIn, { Transparency = 0.5 })
+	tweenProp(StatusLabel, fadeIn, { TextTransparency = 0 })
+end)
