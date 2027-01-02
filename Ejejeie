@@ -1129,43 +1129,6 @@ local lastThrowTime = 0
 local THROW_COOLDOWN = 0.16
 local auraAngle = 0
 
--- Local-only 360 spin on any spawned thrown knife objects around the player
-local trackedSpinKnives = {}
-Workspace.DescendantAdded:Connect(function(desc)
-    if not throwAuraEnabled then return end
-    if desc:IsA("BasePart") or desc:IsA("Model") then
-        local n = desc.Name:lower()
-        if n:find("knife") or n:find("dagger") or n:find("blade") then
-            trackedSpinKnives[desc] = tick()
-        end
-    end
-end)
-
-RunService.Heartbeat:Connect(function(dt)
-    if not throwAuraEnabled then
-        trackedSpinKnives = {}
-        return
-    end
-    local myChar = LocalPlayer.Character
-    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if not myRoot then return end
-    local now = tick()
-    for obj, spawnT in pairs(trackedSpinKnives) do
-        if not obj or not obj.Parent or (now - spawnT) > 2.5 then
-            trackedSpinKnives[obj] = nil
-        else
-            pcall(function()
-                local spinCF = CFrame.Angles(0, dt * 28, 0)
-                if obj:IsA("BasePart") then
-                    obj.CFrame = obj.CFrame * spinCF
-                elseif obj:IsA("Model") and obj.PrimaryPart then
-                    obj:PivotTo(obj:GetPivot() * spinCF)
-                end
-            end)
-        end
-    end
-end)
-
 local function fireThrowAuraOnce(_applyAimbot)
     local knifeRemote = getKnifeRemote()
     if not knifeRemote or (tick() - lastThrowTime < THROW_COOLDOWN) then return false end
